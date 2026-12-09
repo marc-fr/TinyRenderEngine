@@ -29,9 +29,9 @@ shaderGenerator::s_layout::s_layout(const e_category cat, const int flags)
 
   hasPIX_Position           = flags & (PRGM_MASK_LIGHT | PRGM_CUBEMAPED);
   hasPIX_Normal             = flags & (PRGM_MASK_LIGHT | PRGM_MAPNORMAL);
-  hasPIX_PositionClipspace  = flags & (PRGM_SOFT | PRGM_AO);
+  hasPIX_PositionClipspace  = flags & (PRGM_SOFT | PRGM_AO | PRGM_FULLSCREEN);
 
-  hasUNI_MPVM      = (flags != 0) || is3D();
+  hasUNI_MPVM      = !(flags & PRGM_FULLSCREEN) && ((flags != 0) || is3D());
   hasUNI_MView     = flags & (PRGM_MASK_LIGHT);
   hasUNI_MModel    = hasPIX_Position || hasPIX_Normal || hasBUF_TangentU;
   hasUNI_MOrientation = (flags & (PRGM_INSTANCED)) && is3D() && !(flags & (PRGM_ORIENTATION));
@@ -60,6 +60,7 @@ shaderGenerator::s_layout::s_layout(const e_category cat, const int flags)
   hasGEN_Lighting = false;
 
   hasPIP_Geom      = false;
+  hasPIP_VertexNoPosition = flags & (PRGM_FULLSCREEN);
 }
 
 // ============================================================================
@@ -513,7 +514,11 @@ void shaderGenerator::createShaderSource_Layout(std::string &sourceVertex, std::
 
   // layout
 
-  if (m_layout.category == PRGM_2D || m_layout.category == PRGM_2Dto3D)
+  if (m_layout.hasPIP_VertexNoPosition)
+  {
+    // no position
+  }
+  else if (m_layout.category == PRGM_2D || m_layout.category == PRGM_2Dto3D)
   {
     sourceVertex += "layout(location = 0) in vec2 vertexPosition;\n";
   }
@@ -535,13 +540,13 @@ void shaderGenerator::createShaderSource_Layout(std::string &sourceVertex, std::
   {
     sourceVertex += "layout(location = 2) in vec2 vertexUV;\n"
                     "out vec2 " + prefixOut + "UV;\n";
-    sourceFragment += "in vec2 " "pixel" "UV;\n"; // implicit
+    sourceFragment += "in vec2 " "pixel" "UV;\n";
   }
   if (m_layout.hasBUF_Color)
   {
     sourceVertex += "layout(location = 3) in vec4 vertexColor;\n"
                     "out vec4 " + prefixOut + "Color;\n";
-    sourceFragment += "in vec4 " "pixel" "Color;\n"; // implicit
+    sourceFragment += "in vec4 " "pixel" "Color;\n";
   }
   if (m_layout.hasBUF_TangentU)
   {
@@ -549,7 +554,7 @@ void shaderGenerator::createShaderSource_Layout(std::string &sourceVertex, std::
                     "out vec3 " + prefixOut + "TangU;\n"
                     "out vec3 " + prefixOut + "TangV;\n";
     sourceFragment += "in vec3 " "pixel" "TangU;\n"
-                      "in vec3 " "pixel" "TangV;\n"; // implicit
+                      "in vec3 " "pixel" "TangV;\n";
   }
   if (m_layout.hasBUF_Skin)
   {
@@ -702,6 +707,7 @@ void shaderGenerator::createShaderSource_VertexMain(std::string &sourceVertex)
                       "  MInstante = MInstante * MRotateZ;\n";
     }
 
+    TRE_ASSERT(!m_layout.hasPIP_VertexNoPosition); // not relevant
     if (m_layout.category == PRGM_3D || m_layout.category == PRGM_3D_DEPTH)
       sourceVertex += "  vec3 posLocal = instancedPosition.w * (MInstante * vertexPosition);\n"
                       "  vec3 out_Position = instancedPosition.xyz + posLocal;\n"
@@ -726,6 +732,7 @@ void shaderGenerator::createShaderSource_VertexMain(std::string &sourceVertex)
   }
   else if (m_layout.hasUNI_MPVM)
   {
+    TRE_ASSERT(!m_layout.hasPIP_VertexNoPosition); // not relevant
     if (m_layout.category == PRGM_2D)
     {
       sourceVertex += "  gl_Position.xyz = MPVM * vec3(vertexPosition,1.f);\n"
@@ -751,11 +758,15 @@ void shaderGenerator::createShaderSource_VertexMain(std::string &sourceVertex)
   else
   {
     TRE_ASSERT(m_layout.category == PRGM_2D);
-    sourceVertex += "  gl_Position = vec4(vertexPosition,0.1f,1.f);\n";
+    if (m_layout.hasPIP_VertexNoPosition)
+      sourceVertex += "  gl_Position = vec4(float((gl_VertexID & 1) << 2) - 1.f, float((gl_VertexID & 2) << 1) - 1.f, 0.1f, 1.f); // encoded triangle\n";
+    else
+      sourceVertex += "  gl_Position = vec4(vertexPosition, 0.1f, 1.f);\n";
   }
 
   if (m_layout.hasPIX_Position)
   {
+    TRE_ASSERT(!m_layout.hasPIP_VertexNoPosition); // not relevant, use PositionClipspace instead
     if (m_layout.is2D()) sourceVertex += "  " + prefixOut + "Position = vec3(vertexPosition, 0.f);\n";
     else                 sourceVertex += "  " + prefixOut + "Position = (MModel * vec4(out_Position, 1.f)).xyz;\n";
   }
@@ -880,7 +891,7 @@ void shaderGenerator::createShaderSource_GeomWireframe(std::string & sourceGeom)
   }
   if (m_layout.hasPIX_PositionClipspace)
   {
-    EMITDECL("vec3", "PositionClipspace");
+    EMITDECL("vec4", "PositionClipspace");
   }
 
 #undef EMITDECL

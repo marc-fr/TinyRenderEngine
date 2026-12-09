@@ -50,8 +50,8 @@ public:
     PRGM_CUBEMAPED  = 0x400000, ///< use cube-maped texture
     PRGM_COLOR      = 0x800000, ///< use color from array-buffer
     // options - ligthing
-    PRGM_MASK_LIGHT = 0x00F000,
-    PRGM_LIGHT_SUN  = 0x001000, ///< enable uni-directional light
+    PRGM_LIGHT_SUN  = 0x010000, ///< enable uni-directional light
+    PRGM_MASK_LIGHT = PRGM_LIGHT_SUN,
     PRGM_AO         = 0x020000, ///< enable Ambiant-Occlusion
     // options - material
     PRGM_MODELPHONG = 0x000800, ///< choose Phong-Blinn lighting, instead of GGX
@@ -67,6 +67,7 @@ public:
     PRGM_INSTCOLOR  = 0x000004,
     PRGM_ATLAS      = 0x000008, ///< enable texture atlas (with PRGM_INSTANCED and PRGM_TEXTURED)
     PRGM_ROTATION   = 0x000080, ///< enable instanced rotation (with PRGM_INSTANCED)
+    PRGM_FULLSCREEN = 0x080000, ///< use full-screen vertex (draw a single triangle with an empty VAO)
   };
 
   struct s_layout
@@ -117,6 +118,7 @@ public:
     bool hasGEN_Lighting;
     // Pipeline
     bool hasPIP_Geom;
+    bool hasPIP_VertexNoPosition;
 
     s_layout(const e_category cat, const int flags = 0);
 

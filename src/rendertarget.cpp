@@ -1,5 +1,4 @@
 #include "tre_rendertarget.h"
-#include "tre_model.h"
 
 #include <atomic>
 
@@ -11,28 +10,24 @@ namespace tre {
 static int kNativeDepthSize = 0;
 static int kMaxMultiSampling = 0;
 
-static modelRaw2D       modelQuad;
-static std::atomic<int> modelQuadRefCount = 0;
+static GLuint           vaoEmpty = 0;
+static std::atomic<int> vaoEmptyRefCount = 0;
 
-static bool loadQuadModel()
+static bool loadVaoEmpty()
 {
-  if (modelQuadRefCount.fetch_add(1, std::memory_order_relaxed) == 0)
+  if (vaoEmptyRefCount.fetch_add(1, std::memory_order_relaxed) == 0)
   {
-    const glm::vec4 pos(-1.f, -1.f, 1.f, 1.f);
-    const glm::vec4 uv(0.f, 0.f, 1.f, 1.f);
-    const glm::vec4 color(1.f);
-    const std::size_t partId = modelQuad.createPart(6);
-    modelQuad.fillDataRectangle(partId, 0, pos, color, uv);
-    return modelQuad.loadIntoGPU();
+    glGenVertexArrays(1, &vaoEmpty);
+    return (vaoEmpty != 0);
   }
   return true;
 }
 
-static void clearQuadModel()
+static void clearVaoEmpty()
 {
-  if (modelQuadRefCount.fetch_add(-1, std::memory_order_acquire) == 1)
+  if (vaoEmptyRefCount.fetch_add(-1, std::memory_order_acquire) == 1)
   {
-    modelQuad.clearGPU();
+    glDeleteVertexArrays(1, &vaoEmpty);
   }
 }
 
@@ -593,9 +588,10 @@ static const char * SourcePostProcess_FragMain_BlurDownPass =
 "const vec3 grayFactors = vec3(0.2125f, 0.7154f, 0.0721f);\n"
 "void main()\n"
 "{\n"
+"  vec2 uv = pixelPositionClipspace.xy * 0.5f + 0.5f;\n"
 "  if (uniColor.w != 0.f) // bright only \n"
 "  {\n"
-"    vec3 colorORIGIN = texture(TexDiffuse,pixelUV).xyz;\n"
+"    vec3 colorORIGIN = texture(TexDiffuse, uv).xyz;\n"
 "    float gray = dot(colorORIGIN, grayFactors);\n"
 "    float x = max(gray - uniColor.y, 0.f);\n"
 "    float xx = x * x;\n"
@@ -607,19 +603,19 @@ static const char * SourcePostProcess_FragMain_BlurDownPass =
 "  {\n"
 "    float x = AtlasInvDim.x;\n"
 "    float y = AtlasInvDim.y;\n"
-"    vec3 a = texture(TexDiffuse, vec2(pixelUV.x - 2.f*x, pixelUV.y + 2.f*y)).rgb;\n"
-"    vec3 b = texture(TexDiffuse, vec2(pixelUV.x,         pixelUV.y + 2.f*y)).rgb;\n"
-"    vec3 c = texture(TexDiffuse, vec2(pixelUV.x + 2.f*x, pixelUV.y + 2.f*y)).rgb;\n"
-"    vec3 d = texture(TexDiffuse, vec2(pixelUV.x - 2.f*x, pixelUV.y        )).rgb;\n"
-"    vec3 e = texture(TexDiffuse, vec2(pixelUV.x,         pixelUV.y        )).rgb;\n"
-"    vec3 f = texture(TexDiffuse, vec2(pixelUV.x + 2.f*x, pixelUV.y        )).rgb;\n"
-"    vec3 g = texture(TexDiffuse, vec2(pixelUV.x - 2.f*x, pixelUV.y - 2.f*y)).rgb;\n"
-"    vec3 h = texture(TexDiffuse, vec2(pixelUV.x,         pixelUV.y - 2.f*y)).rgb;\n"
-"    vec3 i = texture(TexDiffuse, vec2(pixelUV.x + 2.f*x, pixelUV.y - 2.f*y)).rgb;\n"
-"    vec3 j = texture(TexDiffuse, vec2(pixelUV.x - x    , pixelUV.y +     y)).rgb;\n"
-"    vec3 k = texture(TexDiffuse, vec2(pixelUV.x + x    , pixelUV.y +     y)).rgb;\n"
-"    vec3 l = texture(TexDiffuse, vec2(pixelUV.x - x    , pixelUV.y -     y)).rgb;\n"
-"    vec3 m = texture(TexDiffuse, vec2(pixelUV.x + x    , pixelUV.y -     y)).rgb;\n"
+"    vec3 a = texture(TexDiffuse, vec2(uv.x - 2.f*x, uv.y + 2.f*y)).rgb;\n"
+"    vec3 b = texture(TexDiffuse, vec2(uv.x,         uv.y + 2.f*y)).rgb;\n"
+"    vec3 c = texture(TexDiffuse, vec2(uv.x + 2.f*x, uv.y + 2.f*y)).rgb;\n"
+"    vec3 d = texture(TexDiffuse, vec2(uv.x - 2.f*x, uv.y        )).rgb;\n"
+"    vec3 e = texture(TexDiffuse, vec2(uv.x,         uv.y        )).rgb;\n"
+"    vec3 f = texture(TexDiffuse, vec2(uv.x + 2.f*x, uv.y        )).rgb;\n"
+"    vec3 g = texture(TexDiffuse, vec2(uv.x - 2.f*x, uv.y - 2.f*y)).rgb;\n"
+"    vec3 h = texture(TexDiffuse, vec2(uv.x,         uv.y - 2.f*y)).rgb;\n"
+"    vec3 i = texture(TexDiffuse, vec2(uv.x + 2.f*x, uv.y - 2.f*y)).rgb;\n"
+"    vec3 j = texture(TexDiffuse, vec2(uv.x - x    , uv.y +     y)).rgb;\n"
+"    vec3 k = texture(TexDiffuse, vec2(uv.x + x    , uv.y +     y)).rgb;\n"
+"    vec3 l = texture(TexDiffuse, vec2(uv.x - x    , uv.y -     y)).rgb;\n"
+"    vec3 m = texture(TexDiffuse, vec2(uv.x + x    , uv.y -     y)).rgb;\n"
 "    color.xyz  = e         * 0.125;\n"
 "    color.xyz += (a+c+g+i) * 0.03125;\n"
 "    color.xyz += (b+d+f+h) * 0.0625;\n"
@@ -633,18 +629,19 @@ static const char * SourcePostProcess_FragMain_BlurUpPass =
 "// AtlasInvDim = {1/src-width, 1/src-height}\n"
 "void main()\n"
 "{\n"
+"  vec2 uv = pixelPositionClipspace.xy * 0.5f + 0.5f;\n"
 "  float x = uniColor.x * 2. * AtlasInvDim.y;\n"
 "  float y = uniColor.x * 2. * AtlasInvDim.y;\n"
 "  // Use a 3x3 kernel around the center pixel e\n"
-"  vec3 a = texture(TexDiffuse, vec2(pixelUV.x - x, pixelUV.y + y)).rgb;\n"
-"  vec3 b = texture(TexDiffuse, vec2(pixelUV.x,     pixelUV.y + y)).rgb;\n"
-"  vec3 c = texture(TexDiffuse, vec2(pixelUV.x + x, pixelUV.y + y)).rgb;\n"
-"  vec3 d = texture(TexDiffuse, vec2(pixelUV.x - x, pixelUV.y    )).rgb;\n"
-"  vec3 e = texture(TexDiffuse, vec2(pixelUV.x,     pixelUV.y    )).rgb;\n"
-"  vec3 f = texture(TexDiffuse, vec2(pixelUV.x + x, pixelUV.y    )).rgb;\n"
-"  vec3 g = texture(TexDiffuse, vec2(pixelUV.x - x, pixelUV.y - y)).rgb;\n"
-"  vec3 h = texture(TexDiffuse, vec2(pixelUV.x,     pixelUV.y - y)).rgb;\n"
-"  vec3 i = texture(TexDiffuse, vec2(pixelUV.x + x, pixelUV.y - y)).rgb;\n"
+"  vec3 a = texture(TexDiffuse, vec2(uv.x - x, uv.y + y)).rgb;\n"
+"  vec3 b = texture(TexDiffuse, vec2(uv.x,     uv.y + y)).rgb;\n"
+"  vec3 c = texture(TexDiffuse, vec2(uv.x + x, uv.y + y)).rgb;\n"
+"  vec3 d = texture(TexDiffuse, vec2(uv.x - x, uv.y    )).rgb;\n"
+"  vec3 e = texture(TexDiffuse, vec2(uv.x,     uv.y    )).rgb;\n"
+"  vec3 f = texture(TexDiffuse, vec2(uv.x + x, uv.y    )).rgb;\n"
+"  vec3 g = texture(TexDiffuse, vec2(uv.x - x, uv.y - y)).rgb;\n"
+"  vec3 h = texture(TexDiffuse, vec2(uv.x,     uv.y - y)).rgb;\n"
+"  vec3 i = texture(TexDiffuse, vec2(uv.x + x, uv.y - y)).rgb;\n"
 "  color.xyz  = e         * (4./16.)\n;"
 "  color.xyz += (b+d+f+h) * (2./16.)\n;"
 "  color.xyz += (a+c+g+i) * (1./16.)\n;"
@@ -653,7 +650,7 @@ static const char * SourcePostProcess_FragMain_BlurUpPass =
 "  if (uniColor.w != 0.f)\n"
 "  {\n"
 "    color *= uniColor.z;\n"
-"    color.xyz += texture(TexDiffuseB, pixelUV).rgb;\n"
+"    color.xyz += texture(TexDiffuseB, uv).rgb;\n"
 "  }\n"
 "}\n";
 
@@ -675,8 +672,7 @@ bool postFX_Blur::load(const int pwidth, const int pheigth)
   }
 
   // Shaders
-  shader::s_layout shaderLayout(shader::PRGM_2D);
-  shaderLayout.hasBUF_UV = true;
+  shader::s_layout shaderLayout(shader::PRGM_2D, shader::PRGM_FULLSCREEN);
   shaderLayout.hasSMP_Diffuse = true;
   shaderLayout.hasOUT_Color0 = true;
   shaderLayout.hasUNI_uniColor = true; // to pass info data (4 floats)
@@ -686,8 +682,8 @@ bool postFX_Blur::load(const int pwidth, const int pheigth)
   shaderLayout.hasSMP_DiffuseB = true;
   status &= m_shaderUpPass.loadCustomShader(shaderLayout, SourcePostProcess_FragMain_BlurUpPass, "PostProcess_Blur_UpPass");
 
-  // Model
-  status &= loadQuadModel();
+  // VAO
+  status &= loadVaoEmpty();
 
   return status;
 }
@@ -717,8 +713,8 @@ void postFX_Blur::clear()
   // Shaders
   m_shaderDownPass.clearShader();
   m_shaderUpPass.clearShader();
-  // Model
-  clearQuadModel();
+  // VAO
+  clearVaoEmpty();
 }
 
 // ----------------------------------------------------------------------------
@@ -732,6 +728,9 @@ void postFX_Blur::processBlur(GLuint inputTextureHandle, const bool withFinalCom
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, inputTextureHandle);
 
+  TRE_ASSERT(vaoEmpty != 0);
+  glBindVertexArray(vaoEmpty);
+
   // Bright-pass
   glDisable(GL_BLEND);
   {
@@ -741,7 +740,7 @@ void postFX_Blur::processBlur(GLuint inputTextureHandle, const bool withFinalCom
     glUniform1i(m_shaderDownPass.getUniformLocation(tre::shader::TexDiffuse),0);
     glUniform4f(m_shaderDownPass.getUniformLocation(tre::shader::uniColor), m_brightAlpha, m_brightOffset, 0.f, 1.f);
     glUniform2f(m_shaderDownPass.getUniformLocation(tre::shader::AtlasInvDim), 0.f, 0.f); // not used in the bright-pass
-    modelQuad.drawcallAll(true);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
   }
 
   // Down-pass
@@ -757,7 +756,7 @@ void postFX_Blur::processBlur(GLuint inputTextureHandle, const bool withFinalCom
       m_renderDownsample[ipass].bindForWritting();
       glBindTexture(GL_TEXTURE_2D,m_renderDownsample[ipass-1].colorHandle());
       glUniform2f(m_shaderDownPass.getUniformLocation(tre::shader::AtlasInvDim), 1.f / m_renderDownsample[ipass-1].w(), 1.f / m_renderDownsample[ipass-1].h());
-      modelQuad.drawcallAll(false);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
     }
   }
 
@@ -778,7 +777,7 @@ void postFX_Blur::processBlur(GLuint inputTextureHandle, const bool withFinalCom
 
       glUniform4f(m_shaderUpPass.getUniformLocation(tre::shader::uniColor), 1.f, 0.f, m_combineStrength, combineWithInput ? 1.f : 0.f);
       glUniform2f(m_shaderUpPass.getUniformLocation(tre::shader::AtlasInvDim), 1.f / m_renderDownsample[ipass].w(), 1.f / m_renderDownsample[ipass].h());
-      modelQuad.drawcallAll(false);
+      glDrawArrays(GL_TRIANGLES, 0, 3);
     }
   }
 
@@ -816,35 +815,37 @@ static const char * SourcePostProcess_FragMain_AO =
 "\n"
 "void main()\n"
 "{\n"
+"  vec2 uv = pixelPositionClipspace.xy * 0.5f + 0.5f;\n"
 "  // Get the pixel view-space position:\n"
-"  float zRaw = texture(TexDiffuse, pixelUV).r;\n"
+"  float zRaw = texture(TexDiffuse, uv).r;\n"
 "  if (zRaw >= 1.) { color = vec4(1.,1.,1.,1.); return; }\n"
 "  float zC = linearDepth(zRaw);\n"
-"  vec3 posC = zC * getViewRay(pixelUV);\n"
-"  //color = vec4(posC.x, posC.y, -1.f / posC.z, 1.); return; // debug\n"
-"  // Theta noising:\n"
-"  float theta = 6.28 * noise2D(pixelUV);\n"
+"  vec3 posC = zC * getViewRay(uv);\n"
+"\n"
+"  float theta = 6.28 * noise2D(uv);\n"
 "  float cost = cos(theta), sint = sin(theta);\n"
 "  mat2  mrot = mat2(cost, sint, -sint, cost);\n"
+"\n"
 "  // Get the search radius:\n"
 "  float R = params.x;\n"
 "  float Rpx = clamp(R / (10. * AtlasInvDim.x * zC), 1., 10.);\n"
 "  float Rtrue = Rpx * (10. * AtlasInvDim.x * zC);\n"
-"  //color = vec4((Rpx - 1.) / 10., Rtrue / (R + Rtrue), -1.f / posC.z, 1.); return; // debug\n"
 "  float occlusion = 0.;\n"
+"\n"
 "  if (params.w == 0.f) // SSAO method based on Crytek\n"
 "  {\n"
 "    vec3 nor = normalize(cross(dFdx(posC), dFdy(posC)));\n"
 "    for (int is = 0; is < 8; ++is)\n"
 "    {\n"
-"      vec2 uvDelta = round( (mrot * kSamples[is]) * Rpx ) * AtlasInvDim;\n"
-"      vec2 uv = pixelUV + uvDelta;\n"
-"      if (uv.x < 0.f || uv.x > 1.f) { uvDelta.x = - uvDelta.x; uv.x = pixelUV.x + uvDelta.x; }\n"
-"      if (uv.y < 0.f || uv.y > 1.f) { uvDelta.y = - uvDelta.y; uv.y = pixelUV.y + uvDelta.y; }\n"
-"      float depthRaw = texture(TexDiffuse, uv).r;\n"
+"      vec2 uvDelta = round((mrot * kSamples[is]) * Rpx) * AtlasInvDim;\n"
+"      vec2 uvSample = uv + uvDelta;\n"
+"      if (uvSample.x < 0.f || uvSample.x > 1.f) { uvDelta.x = -uvDelta.x; uvSample.x = uv.x + uvDelta.x; }\n"
+"      if (uvSample.y < 0.f || uvSample.y > 1.f) { uvDelta.y = -uvDelta.y; uvSample.y = uv.y + uvDelta.y; }\n"
+"      float depthRaw = texture(TexDiffuse, uvSample).r;\n"
 "      if (depthRaw >= 1.) continue;\n"
 "      float z = linearDepth(depthRaw);\n"
-"      vec3 pos = z * getViewRay(uv);\n"
+"      vec3 pos = z * getViewRay(uvSample);\n"
+"\n"
 "      vec3 dpos = pos - posC;\n"
 "      float fade = clamp(1.5 - 0.8 * dot(dpos, dpos) / (Rtrue * Rtrue), 0., 1.);\n"
 "      occlusion += 1./8. * max(dot(nor, dpos), 0.) / (0.001 + length(dpos)) * fade;\n"
@@ -859,17 +860,17 @@ static const char * SourcePostProcess_FragMain_AO =
 "      float thetaS = theta + (6.28/4.) * float(idir);\n"
 "      vec2 uvIncr = vec2(cos(thetaS), sin(thetaS));\n"
 "      vec3 T = uvIncr.x * dPdu + uvIncr.y * dPdv;\n"
-"      float tanH = T.z / sqrt(dot(T.xy, T.xy)) + 0.1 /* tan bias */;\n"
+"      float tanH = T.z / sqrt(dot(T.xy, T.xy)) + 0.1;\n"
 "      float sinH = tanH / sqrt(tanH * tanH + 1.0);\n"
 "      for (float ds = 2.; ds < 11.; ds += 3.)\n"
 "      {\n"
-"        vec2 uv = pixelUV + round( uvIncr * (ds * Rpx) ) * AtlasInvDim;\n"
-"        if (uv.x < 0.f || uv.x > 1.f) break;\n"
-"        if (uv.y < 0.f || uv.y > 1.f) break;\n"
-"        float depthRaw = texture(TexDiffuse, uv).r;\n"
+"        vec2 uvSample = uv + round(uvIncr * (ds * Rpx)) * AtlasInvDim;\n"
+"        if (uvSample.x < 0.f || uvSample.x > 1.f) break;\n"
+"        if (uvSample.y < 0.f || uvSample.y > 1.f) break;\n"
+"        float depthRaw = texture(TexDiffuse, uvSample).r;\n"
 "        if (depthRaw >= 1.) continue;\n"
 "        float z = linearDepth(depthRaw);\n"
-"        vec3 pos = z * getViewRay(uv);\n"
+"        vec3 pos = z * getViewRay(uvSample);\n"
 "        float tanS = -(posC.z - pos.z) / sqrt(dot(pos.xy - posC.xy, pos.xy - posC.xy));\n"
 "        float d2 = dot(pos - posC, pos - posC);\n"
 "        if (d2 < Rtrue2 && tanS > tanH)\n"
@@ -883,7 +884,7 @@ static const char * SourcePostProcess_FragMain_AO =
 "    }\n"
 "    occlusion /= 4.;\n"
 "  }\n"
-"  float ao = pow(clamp(1. - occlusion * params.y /*strength*/, 0., 1.), params.z /*power*/);\n"
+"  float ao = pow(clamp(1. - occlusion * params.y, 0., 1.), params.z);\n"
 "  color.xyz = vec3(ao, ao, ao);\n"
 "  color.w = 1.f;\n"
 "}\n";
@@ -898,8 +899,7 @@ bool postFX_AmbiantOcclusion::load(const int pwidth, const int pheigth)
 
   // Shaders
   {
-    shader::s_layout shaderLayout(shader::PRGM_2D);
-    shaderLayout.hasBUF_UV = true;
+    shader::s_layout shaderLayout(shader::PRGM_2D, shader::PRGM_FULLSCREEN);
     shaderLayout.hasSMP_Diffuse = true;
     shaderLayout.hasOUT_Color0 = true;
     shaderLayout.hasUNI_uniColor = true; // to pass projection-matrix data (4 floats)
@@ -910,8 +910,7 @@ bool postFX_AmbiantOcclusion::load(const int pwidth, const int pheigth)
   }
 
   {
-    shader::s_layout shaderLayout(shader::PRGM_2D);
-    shaderLayout.hasBUF_UV = true;
+    shader::s_layout shaderLayout(shader::PRGM_2D, shader::PRGM_FULLSCREEN);
     shaderLayout.hasSMP_Diffuse = true;
     shaderLayout.hasOUT_Color0 = true;
     shaderLayout.hasUNI_uniColor = true; // to pass blur parameters (4 floats)
@@ -919,8 +918,8 @@ bool postFX_AmbiantOcclusion::load(const int pwidth, const int pheigth)
     status &= m_shaderBlur.loadCustomShader(shaderLayout, SourcePostProcess_FragMain_BlurDownPass, "PostProcess_Blur_DownPass");
   }
 
-  // Model
-  status &= loadQuadModel();
+  // VAO
+  status &= loadVaoEmpty();
 
   return status;
 }
@@ -933,8 +932,8 @@ void postFX_AmbiantOcclusion::clear()
   // Shaders
   m_shaderAO.clearShader();
   m_shaderBlur.clearShader();
-  // Model
-  clearQuadModel();
+  // VAO
+  clearVaoEmpty();
 }
 
 void postFX_AmbiantOcclusion::process(GLuint depthTextureHandle, int depthTextureWidth, int depthTextureHeight, const glm::mat4 &matProj)
@@ -953,6 +952,9 @@ void postFX_AmbiantOcclusion::process(GLuint depthTextureHandle, int depthTextur
 
   glActiveTexture(GL_TEXTURE0);
 
+  TRE_ASSERT(vaoEmpty != 0);
+  glBindVertexArray(vaoEmpty);
+
   m_renderAOraw.bindForWritting();
   glUseProgram(m_shaderAO.m_drawProgram);
   glUniform1i(m_shaderAO.getUniformLocation(tre::shader::TexDiffuse),0);
@@ -960,7 +962,7 @@ void postFX_AmbiantOcclusion::process(GLuint depthTextureHandle, int depthTextur
   glUniform4fv(m_shaderAO_params, 1, glm::value_ptr(m_params));
   glUniform2f(m_shaderAO.getUniformLocation(tre::shader::AtlasInvDim), 1.f / float(depthTextureWidth), 1.f / float(depthTextureHeight));
   glBindTexture(GL_TEXTURE_2D, depthTextureHandle);
-  modelQuad.drawcallAll(true);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
 
   m_renderAOfinal.bindForWritting();
   glUseProgram(m_shaderBlur.m_drawProgram);
@@ -968,7 +970,7 @@ void postFX_AmbiantOcclusion::process(GLuint depthTextureHandle, int depthTextur
   glUniform4f(m_shaderBlur.getUniformLocation(tre::shader::uniColor), 0.f, 0.f, 0.f, 0.f);
   glUniform2f(m_shaderBlur.getUniformLocation(tre::shader::AtlasInvDim), 1.f / float(m_renderAOraw.w()), 1.f / float(m_renderAOraw.h()));
   glBindTexture(GL_TEXTURE_2D, m_renderAOraw.colorHandle());
-  modelQuad.drawcallAll(false);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
 
   m_isAOValueCleared = false;
 }
@@ -996,13 +998,14 @@ static const char * SourcePostProcess_FragMain_ToneMapping =
 "uniform vec4 paramsToneMapping;\n"
 "uniform vec4 paramsVignetting;\n"
 "void main(){\n"
-"  vec3 colorORIGIN = texture(TexDiffuse,pixelUV).rgb;\n"
+"  vec2 uv = pixelPositionClipspace.xy * 0.5f + 0.5f;\n"
+"  vec3 colorORIGIN = texture(TexDiffuse,uv).rgb;\n"
 "  vec3 colorMAPPED = 1.f - exp(-colorORIGIN * paramsToneMapping.x); // tone-mapping\n"
 "  float greyIntensity = 0.2126 * colorMAPPED.r + 0.7152 * colorMAPPED.g + 0.0722 * colorMAPPED.b;\n"
 "  vec3 colorSAT = clamp( greyIntensity + (colorMAPPED - greyIntensity) * (1.f + paramsToneMapping.z), vec3(0.f), vec3(1.f));\n"
 "  float aspectRatio = AtlasInvDim.x / AtlasInvDim.y;\n"
 "  vec2 uvFactor = aspectRatio > 1.f ? vec2(1.f / aspectRatio, 1.f) : vec2(1.f, aspectRatio);\n"
-"  vec2 uvNormalized = 2.f * uvFactor * (pixelUV - 0.5f);\n"
+"  vec2 uvNormalized = 2.f * uvFactor * (uv - 0.5f);\n"
 "  float normF = 2.f / max(paramsVignetting.z, 5.e-2f);\n"
 "  float alpha = pow(pow(abs(uvNormalized.x),normF) + pow(abs(uvNormalized.y),normF), 1.f / normF) * (1.f - paramsVignetting.w * 0.2f);\n"
 "  float cursor = min(pow(alpha, 1.f / (1.e-3f + paramsVignetting.w)), 1.f);\n"
@@ -1019,8 +1022,7 @@ bool postFX_ToneMapping::load()
 {
   bool result = true;
   // Shaders
-  shader::s_layout shaderLayout(shader::PRGM_2D);
-  shaderLayout.hasBUF_UV = true;
+  shader::s_layout shaderLayout(shader::PRGM_2D, shader::PRGM_FULLSCREEN);
   shaderLayout.hasUNI_uniColor = true; // to pass vignetteColor
   shaderLayout.hasUNI_AtlasInvDim = true; // to pass texture dimension (2 floats)
   shaderLayout.hasSMP_Diffuse = true;
@@ -1029,8 +1031,8 @@ bool postFX_ToneMapping::load()
   // Uniforms
   m_shaderToneMap_tparams = m_shaderToneMap.getUniformLocation("paramsToneMapping");
   m_shaderToneMap_vparams = m_shaderToneMap.getUniformLocation("paramsVignetting");
-  // Model
-  result &= loadQuadModel();
+  // VAO
+  result &= loadVaoEmpty();
 
   return result;
 }
@@ -1041,8 +1043,8 @@ void postFX_ToneMapping::clear()
 {
   // Shaders
   m_shaderToneMap.clearShader();
-  // Model
-  clearQuadModel();
+  // VAO
+  clearVaoEmpty();
 }
 
 // ----------------------------------------------------------------------------
@@ -1064,7 +1066,9 @@ void postFX_ToneMapping::resolveToneMapping(GLuint inputTextureHandle, const int
   glUniform4fv(m_shaderToneMap.getUniformLocation(tre::shader::uniColor), 1, glm::value_ptr(m_vignetteColor));
   glUniform2f(m_shaderToneMap.getUniformLocation(tre::shader::AtlasInvDim), float(outheigth), float(outwidth));
 
-  modelQuad.drawcallAll(true);
+  TRE_ASSERT(vaoEmpty != 0);
+  glBindVertexArray(vaoEmpty);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 // ----------------------------------------------------------------------------
@@ -1085,7 +1089,9 @@ void postFX_ToneMapping::resolveToneMapping(GLuint inputTextureHandle, renderTar
   glUniform4fv(m_shaderToneMap.getUniformLocation(tre::shader::uniColor), 1, glm::value_ptr(m_vignetteColor));
   glUniform2f(m_shaderToneMap.getUniformLocation(tre::shader::AtlasInvDim), float(targetFBO.h()), float(targetFBO.w()));
 
-  modelQuad.drawcallAll(true);
+  TRE_ASSERT(vaoEmpty != 0);
+  glBindVertexArray(vaoEmpty);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 // ============================================================================

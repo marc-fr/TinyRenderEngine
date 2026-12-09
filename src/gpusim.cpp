@@ -229,8 +229,7 @@ bool gpuSim::_createPrograms()
   const std::string defines = _glslDefines(c);
   const std::string common  = _glslCommon(c);
 
-  shader::s_layout layout(shader::PRGM_3D, 0);
-  layout.hasUNI_MPVM   = false;
+  shader::s_layout layout(shader::PRGM_2D, 0);
   layout.hasOUT_Color0 = false;
   layout.hasOUT_Color1 = false;
   layout.hasOUT_Depth  = true; // hack: it does not generate any declaration, but it is needed by the layout checks.
