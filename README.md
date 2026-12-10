@@ -1,10 +1,10 @@
 # TinyRenderEngine
 
-TinyRenderEngine is a lightweight C++ toolkit for building games and game engines.
-It provides ready-to-use building blocks (mesh operations, contact algorithms, materials, a GUI, audio and more)
-so that game programmers can get prototypes up and running quickly.
+TinyRenderEngine is a lightweight C++ toolkit for building games.
+It provides ready-to-use elements (mesh operations, contact, materials, GUI, audio ...)
+so that game programmers can get prototypes quickly.
 
-The library favors simplicity: it is easy to embed in an existing project and easy to use.
+The library favors simplicity, with easy integration.
 
 - **Language:** C++17, using the STL
 - **Third-party dependencies:** kept to a minimum (see [Dependencies](#dependencies))
@@ -16,10 +16,10 @@ The library favors simplicity: it is easy to embed in an existing project and ea
 
 No specific build process is required. You can either:
 
-- **build it as a library** (static or shared) using the included CMake project, which also works when added as a sub-project of your own CMake build, or
+- **build it as a library** (static or shared) using the included CMake project or
 - **add the source files directly** to your existing project.
 
-Sample programs are available in the [`tests`](./tests) directory, and additional tools in the [`tools`](./tools) directory.
+Sample programs are available in the [`tests`](./tests) directory, and tools in the [`tools`](./tools) directory.
 
 ## Features
 
@@ -44,14 +44,13 @@ It also implements several mesh-processing algorithms. These are intended for pr
 ### Texture utilities
 
 Handling textures can be tricky when dealing with formats and compression across OpenGL versions.
-TinyRenderEngine wraps the `glTexImage2D` calls to take care of these details.
+TinyRenderEngine wraps the OpenGL calls to take care of these details.
 
-Texture compression algorithms are also implemented, even though OpenGL drivers can perform compression on desktop platforms.
+Texture compression algorithms are also implemented, even though OpenGL drivers can perform compression but on desktop only.
 The implementation is intentionally simple and has fewer features than reference implementations such as
 [ETCPACK](https://github.com/Ericsson/ETCPACK).
 
-Resampling methods are available to transform the UV space. For example, they can generate the six faces of a cube map
-from a single equirectangular (spherical) map.
+Resampling methods are available to transform the UV space.
 
 ### Basic materials
 
@@ -61,7 +60,7 @@ The generated shaders can be overridden when more complex rendering is needed.
 | Category        | Options                                                                                     |
 |-----------------|---------------------------------------------------------------------------------------------|
 | Diffuse color   | uniform color, vertex color, textured                                                       |
-| Lighting        | directional light (sun), point lights, shadow casting from both the directional and point lights |
+| Lighting        | directional light (sun), point lights, shadow casting                                       |
 | Lighting models | Phong, BRDF                                                                                 |
 | Other           | texture atlas and blending, soft distance fade-out, per-instance orientation and color      |
 
@@ -83,13 +82,11 @@ A basic profiler is included. To profile a block of code, instrument it with the
 }
 ```
 
-> **Note:** the profiler currently supports a single thread only.
-
 ### Audio
 
 A wrapper around the SDL2 audio API is provided as an alternative to SDL_mixer.
-
-It can read WAV, MP3 and Opus files, and can bake audio data either as raw samples or compressed with Opus.
+It can read WAV, MP3 and Opus files, and can bake audio data (with compression from Opus when available).
+Procedural generators can be added easily.
 
 ## Dependencies
 
@@ -102,4 +99,4 @@ It can read WAV, MP3 and Opus files, and can bake audio data either as raw sampl
 | [SDL_image](https://github.com/libsdl-org/SDL_image) | Optional | Image loading             |
 | [libtiff](https://libtiff.gitlab.io/libtiff/)     | Optional | TIFF image loading           |
 | [Opus](https://opus-codec.org/)                   | Optional | Opus audio encoding/decoding |
-| [minimp3](https://github.com/lieff/minimp3)       | Optional | MP3 decoding (embedded as a single header) |
+| [minimp3](https://github.com/lieff/minimp3)       | Embedded | MP3 decoding                 |

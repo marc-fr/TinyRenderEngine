@@ -1221,11 +1221,12 @@ void texture::clear()
 void texture::set_parameters()
 {
   const GLenum target = getGLTarget(m_type);
+  const GLint  wrapMode = useEdgeClamp() ? GL_CLAMP_TO_EDGE : GL_REPEAT;
 
   if (useMipmap()) glGenerateMipmap(target);
-  glTexParameteri(target,GL_TEXTURE_WRAP_S,GL_REPEAT);
-  glTexParameteri(target,GL_TEXTURE_WRAP_T,GL_REPEAT);
-  if (m_type == TI_3D) glTexParameteri(target, GL_TEXTURE_WRAP_R, GL_REPEAT);
+  glTexParameteri(target,GL_TEXTURE_WRAP_S,wrapMode);
+  glTexParameteri(target,GL_TEXTURE_WRAP_T,wrapMode);
+  if (m_type == TI_3D) glTexParameteri(target, GL_TEXTURE_WRAP_R, wrapMode);
   if (useMagFilterNearest()) glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
   else                       glTexParameteri(target,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
   if (useMipmap())                glTexParameteri(target,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);

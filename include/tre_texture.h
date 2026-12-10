@@ -20,14 +20,15 @@ public:
 
   enum textureInfoType { TI_NONE, TI_2D, TI_2DARRAY, TI_CUBEMAP, TI_3D };
 
-  static const int MMASK_MIPMAP             = 0x0001;
-  static const int MMASK_COMPRESS           = 0x0002;
-  static const int MMASK_ANISOTROPIC        = 0x0004;
-  static const int MMASK_SRBG_SPACE         = 0x0008; ///< The image data is in the sRGB color-space. (Enables auto-convertion to the linear-sapce when sampling it.)
-  static const int MMASK_NEAREST_MAG_FILTER = 0x0010; ///< By default, the mag-filter is "linear".
-  static const int MMASK_ALPHA_ONLY         = 0x1000;
-  static const int MMASK_RG_ONLY            = 0x2000;
-  static const int MMASK_FORCE_NO_ALPHA     = 0x4000;
+  static constexpr int MMASK_MIPMAP             = 0x0001;
+  static constexpr int MMASK_COMPRESS           = 0x0002;
+  static constexpr int MMASK_ANISOTROPIC        = 0x0004;
+  static constexpr int MMASK_SRBG_SPACE         = 0x0008; ///< The image data is in the sRGB color-space. (Enables auto-convertion to the linear-sapce when sampling it.)
+  static constexpr int MMASK_NEAREST_MAG_FILTER = 0x0010; ///< Set mag-filter to "nearest". By default, the mag-filter is "linear".
+  static constexpr int MMASK_CLAMP_EDGES        = 0x0020; ///< Set wrap mode to "clamp" .By default, the wrap mode is "repeat".
+  static constexpr int MMASK_ALPHA_ONLY         = 0x1000;
+  static constexpr int MMASK_RG_ONLY            = 0x2000;
+  static constexpr int MMASK_FORCE_NO_ALPHA     = 0x4000;
 
   texture() {}
   texture(const texture &) = delete;
@@ -90,6 +91,7 @@ protected:
   bool useAnisotropic()      const { return (m_mask & MMASK_ANISOTROPIC) != 0; }
   bool useGammeCorreciton()  const { return (m_mask & MMASK_SRBG_SPACE) != 0; }
   bool useMagFilterNearest() const { return (m_mask & MMASK_NEAREST_MAG_FILTER) != 0; }
+  bool useEdgeClamp()        const { return (m_mask & MMASK_CLAMP_EDGES) != 0; }
 
 private:
 
