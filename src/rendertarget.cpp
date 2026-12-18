@@ -583,7 +583,7 @@ void renderTarget_GBuffer::bindForReading() const
 // ============================================================================
 
 static const char * SourcePostProcess_FragMain_BlurDownPass =
-"// uniColor = {alpha, offset, ., brightOnly}\n"
+"// uniColor = {alpha, offset, ceiling, brightOnly}\n"
 "// AtlasInvDim = {1/src-width, 1/src-height}\n"
 "const vec3 grayFactors = vec3(0.2125f, 0.7154f, 0.0721f);\n"
 "void main()\n"
@@ -595,7 +595,7 @@ static const char * SourcePostProcess_FragMain_BlurDownPass =
 "    float gray = dot(colorORIGIN, grayFactors);\n"
 "    float x = max(gray - uniColor.y, 0.f);\n"
 "    float xx = x * x;\n"
-"    float factor = xx / (uniColor.x + xx);\n"
+"    float factor = xx / (uniColor.x + xx) / (1.f + gray / uniColor.z);\n"
 "    color.xyz = factor * colorORIGIN;\n"
 "    color.w = 1.f;\n"
 "  }\n"
@@ -738,7 +738,7 @@ void postFX_Blur::processBlur(GLuint inputTextureHandle, const bool withFinalCom
 
     glUseProgram(m_shaderDownPass.m_drawProgram);
     glUniform1i(m_shaderDownPass.getUniformLocation(tre::shader::TexDiffuse),0);
-    glUniform4f(m_shaderDownPass.getUniformLocation(tre::shader::uniColor), m_brightAlpha, m_brightOffset, 0.f, 1.f);
+    glUniform4f(m_shaderDownPass.getUniformLocation(tre::shader::uniColor), m_brightAlpha, m_brightOffset, m_brightCeiling, 1.f);
     glUniform2f(m_shaderDownPass.getUniformLocation(tre::shader::AtlasInvDim), 0.f, 0.f); // not used in the bright-pass
     glDrawArrays(GL_TRIANGLES, 0, 3);
   }

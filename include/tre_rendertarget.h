@@ -177,7 +177,7 @@ class postFX_Blur
 public:
   postFX_Blur(const unsigned NbrPass, const bool outHDR = false) :
       m_renderDownsample(NbrPass, {renderTarget::RT_COLOR | renderTarget::RT_COLOR_SAMPLABLE | (outHDR ? renderTarget::RT_COLOR_HDR : 0)}),
-      m_brightAlpha(1.e-3f), m_brightOffset(outHDR ? 0.f : 0.6f), m_combineStrength(0.2f),
+      m_brightAlpha(1.e-2f), m_brightOffset(outHDR ? 0.f : 0.6f), m_brightCeiling(20.f), m_combineStrength(0.2f),
       m_Npass(NbrPass), m_isOutHDR(outHDR)
     { TRE_ASSERT(m_Npass>0); }
   ~postFX_Blur() {}
@@ -192,10 +192,12 @@ public:
 
   void set_brightAlpha(const float alpha) { m_brightAlpha = alpha; }
   void set_brightOffset(const float offset) { m_brightOffset = offset; }
+  void set_brightCeiling(const float ceiling) { m_brightCeiling = ceiling; }
   void set_combineStrength(const float strength) { m_combineStrength = strength; }
 
   float get_brightAlpha() const { return m_brightAlpha; }
   float get_brightOffset() const { return m_brightOffset; }
+  float get_brightCeiling() const { return m_brightCeiling; }
   float get_combineStrength() const { return m_combineStrength; }
 
 protected:
@@ -204,6 +206,7 @@ protected:
   shader                    m_shaderUpPass;
   float                     m_brightAlpha;
   float                     m_brightOffset;
+  float                     m_brightCeiling;
   float                     m_combineStrength;
   const unsigned            m_Npass;
   const bool                m_isOutHDR;
