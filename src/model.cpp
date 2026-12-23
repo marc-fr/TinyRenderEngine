@@ -1,4 +1,5 @@
 #include "tre_model.h"
+#include "tre_contact_3D.h"
 
 #include <fstream>
 
@@ -516,8 +517,7 @@ std::size_t s_modelDataLayout::rayIntersect(std::size_t ifirst, std::size_t icou
     const glm::vec3 p1 = m_positions.get<glm::vec3>(v1);
     const glm::vec3 p2 = m_positions.get<glm::vec3>(v2);
     glm::vec3 coordUVT(0.f);
-    const std::size_t hit = triangleRaytrace3D(pV, p1, p2, pos, vecN, &coordUVT);
-    if (hit == 0) continue;
+    if (!s_contact3D::raytrace_triangle(coordUVT, pos, vecN, pV, p1, p2, 1.e-6f)) continue;
     // check if we already crossed vertices or edges
      if (coordUVT.x < EPSILON && coordUVT.y < EPSILON)
      {

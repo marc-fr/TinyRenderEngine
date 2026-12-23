@@ -2,10 +2,7 @@
 
 #include "tre_model.h"
 #include "tre_shader.h"
-
-#if defined(__AVX__) || defined(__SSE4_1__)
-#include <smmintrin.h>
-#endif
+#include "tre_simd.h"
 
 namespace tre {
 
@@ -163,59 +160,6 @@ void s_boundbox::write(std::ostream & outbuffer) const
 }
 
 // ============================================================================
-
-#define EPSILON 1.e-6f
-
-bool triangleRaytrace3D(const glm::vec3 &v00, const glm::vec3 &v01, const glm::vec3 &v10, const glm::vec3 &origin, const glm::vec3 &direction, glm::vec3 * coordUVT)
-{
-  const glm::vec3 edge1 = v01 - v00;
-  const glm::vec3 edge2 = v10 - v00;
-  const glm::vec3 pvec = glm::cross(direction, edge2);
-  // get determinant of 3*3 matrix of the system: det( [-dir,edge1,edge2] )  = (dir*edge2).edge1
-  const float det = glm::dot(pvec, edge1);
-  if (det>-EPSILON && det<EPSILON) return false; // parallel ray and triangle
-  const float invdet = 1.f/det; // needed because we don't know the sign of det.
-  // get the right-hand side member: AP
-  const glm::vec3 AP = origin - v00;
-  // solve the system: get the "u"
-  const float coordu = invdet * glm::dot(pvec, AP); // u = (dir*edge2).AP / det
-  if (coordu < 0.f || coordu > 1.f) return false; // out-of-bound
-  // solve the system: get the "v"
-  const glm::vec3 qvec = glm::cross(AP, edge1);
-  const float coordv = invdet * glm::dot(direction, qvec); // v = (AP*edge1).dir / det
-  if (coordv < 0.f || (coordu+coordv) > 1.f) return false; // out-of-bound
-  // solve the system: get the "t"
-  const float coordt = invdet * glm::dot(edge2, qvec); // t = (AP*edge1).edge2 / det
-  if (coordt < EPSILON ) return false;
-  // we have a shot !
-  if (coordUVT != nullptr) *coordUVT = glm::vec3(coordu, coordv, coordt);
-  return true;
-}
-
-float triangleProject3D(const glm::vec3 &v00, const glm::vec3 &v01, const glm::vec3 &v10, const glm::vec3 &origin, const glm::vec3 &direction)
-{
-  const glm::vec3 edge1 = v01 - v00;
-  const glm::vec3 edge2 = v10 - v00;
-  const glm::vec3 pvec = glm::cross(direction, edge2);
-  // get determinant of 3*3 matrix of the system: det( [-dir,edge1,edge2] )  = (dir*edge2).edge1
-  const float det = glm::dot(pvec, edge1);
-  if (det>-EPSILON && det<EPSILON) return std::numeric_limits<float>::infinity(); // parallel ray and triangle
-  const float invdet = 1.f/det; // needed because we don't know the sign of det.
-  // get the right-hand side member: AP
-  const glm::vec3 AP = origin - v00;
-  // solve the system: get the "u"
-  const float coordu = invdet * glm::dot(pvec, AP); // u = (dir*edge2).AP / det
-  if (coordu < 0.f || coordu > 1.f) return std::numeric_limits<float>::infinity(); // out-of-bound
-  // solve the system: get the "v"
-  const glm::vec3 qvec = glm::cross(AP, edge1);
-  const float coordv = invdet * glm::dot(direction, qvec); // v = (AP*edge1).dir / det
-  if (coordv < 0.f || (coordu+coordv) > 1.f) return std::numeric_limits<float>::infinity(); // out-of-bound
-  // solve the system: get the "t"
-  const float coordt = invdet * glm::dot(edge2, qvec); // t = (AP*edge1).edge2 / det
-  return coordt;
-}
-
-// ----------------------------------------------------------------------------
 
 void triangleQuality(const glm::vec3 &vA, const glm::vec3 &vB, const glm::vec3 &vC, float *area, float *quality)
 {
@@ -576,7 +520,7 @@ void fft(glm::vec2 * __restrict data, const std::size_t n, const bool inverse)
     const float theta = (inverse ? +1.f : -1.f) * (2.f * float(M_PI) / float(mmax));
     const float cosTheta = std::cos(theta);
     const float sinTheta = std::sin(theta);
-#if defined(__AVX__) || defined(__SSE4_1__)
+#ifdef TRE_SIMD_SSE
     const __m128 rotation_real = _mm_set1_ps(cosTheta * cosTheta - sinTheta * sinTheta);
     const __m128 rotation_imag = _mm_set1_ps(2.f * cosTheta * sinTheta);
     __m128 w_real = _mm_set_ps(cosTheta, cosTheta, 1.f, 1.f);
@@ -650,7 +594,7 @@ static inline void transposeBlock(glm::vec2 *data, std::size_t n) // optimized i
     for (std::size_t bx = 0; bx < by; bx += blockSize)
     {
       // Transpose whole block
-#if defined(__AVX__) || defined(__SSE4_1__)
+#ifdef TRE_SIMD_SSE
       const __m128d a0 = _mm_loadu_pd(&dataD[(by + 0) * n + bx]); // (vec2,vec2)
       const __m128d a1 = _mm_loadu_pd(&dataD[(by + 1) * n + bx]);
       const __m128d b0 = _mm_loadu_pd(&dataD[(bx + 0) * n + by]);

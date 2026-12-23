@@ -1,5 +1,6 @@
 #include "tre_contact_3D.h"
 
+#include "tre_simd.h"
 #include "tre_utils.h"
 
 #include <math.h>
@@ -13,118 +14,98 @@ void s_contact3D::s_skinKdTree::computeTree()
   TRE_ASSERT(skin.size() % 3 == 0);
   const std::size_t nTri = skin.size() / 3;
   TRE_ASSERT(nTri != 0);
-  TRE_ASSERT(nTri <= 0x7FFF); // 15bits used to encode triangle id
 
-  std::vector<s_boundbox> treeBox;
+  constexpr std::size_t kMaxId = 0x7FFF; // 15bits used to encode the triangle and node ids
+  TRE_ASSERT(nTri <= kMaxId);
 
-  tree.clear();
-  tree.reserve(1024);
-  treeBox.reserve(1024);
+  constexpr std::size_t kMinSplit = 32; // smaller leaves are not worth the traversal (the leaves are processed 4 triangles at once)
 
-  tree.push_back(s_node());
-  treeBox.push_back(s_boundbox());
+  struct s_build { s_boundbox box; std::vector<unsigned> tris; }; // triangles that overlap the node's box
+  std::vector<s_build> build(1);
 
-  std::vector<s_boundbox> triBox;
-  triBox.resize(skin.size() / 3);
-  for (std::size_t tri = 0, stop = nTri; tri < stop; ++tri)
+  std::vector<s_boundbox> triBox(nTri);
+  build[0].tris.resize(nTri);
+  for (std::size_t tri = 0; tri < nTri; ++tri)
   {
     triBox[tri].m_min = glm::min(glm::min(skin[3 * tri + 0], skin[3 * tri + 1]), skin[3 * tri + 2]);
     triBox[tri].m_max = glm::max(glm::max(skin[3 * tri + 0], skin[3 * tri + 1]), skin[3 * tri + 2]);
-    treeBox[0].m_min = glm::min(treeBox[0].m_min, triBox[tri].m_min);
-    treeBox[0].m_max = glm::max(treeBox[0].m_max, triBox[tri].m_max);
+    build[0].box += triBox[tri];
+    build[0].tris[tri] = unsigned(tri);
   }
 
-  std::vector<float> triCP;
-  triCP.reserve(nTri);
+  tree.clear();
+  tree.push_back(s_node());
 
-  std::vector<std::size_t> nodeStack, nodeStackNew;
-  nodeStack.push_back(0);
+  std::size_t leafTriCount = nTri; // with the duplicated triangles
+  std::size_t depth = 0;
 
-  std::size_t idepth = 0;
-  for (; idepth < kMaxDepth && !nodeStack.empty(); ++idepth)
+  // split, level by level
+
+  for (std::size_t levelStart = 0, levelStop = 1; depth < kMaxDepth && levelStart != levelStop; ++depth)
   {
-    nodeStackNew.clear();
-    for (std::size_t nid : nodeStack)
+    for (std::size_t nid = levelStart; nid < levelStop; ++nid)
     {
-      s_node &node = tree[nid];
-      const s_boundbox &nodeBox = treeBox[nid];
-      // select the split direction
-      const glm::vec3 bExtend = nodeBox.extend();
-      const float     bExtendMax = std::max(std::max(bExtend.x, bExtend.y), bExtend.z);
+      const std::size_t triCount = build[nid].tris.size();
+      if (triCount < kMinSplit) continue;
+
+      // axis, from the longest to the shortest
+      const glm::vec3 extend = build[nid].box.extend();
+      glm::length_t   axis[3] = { 0, 1, 2 };
+      if (extend[axis[0]] < extend[axis[1]]) std::swap(axis[0], axis[1]);
+      if (extend[axis[1]] < extend[axis[2]]) std::swap(axis[1], axis[2]);
+      if (extend[axis[0]] < extend[axis[1]]) std::swap(axis[0], axis[1]);
+
+      for (const glm::length_t dir : axis)
       {
-        // select split direction
-        glm::length_t dir = 0;
-        if (bExtendMax == bExtend.y) dir = 1;
-        else if (bExtendMax == bExtend.z) dir = 2;
-        // select the split point
-        const float splitPoint = nodeBox.center()[dir];
-        const std::size_t nidA = tree.size();
-        const std::size_t nidB = nidA + 1;
-        TRE_ASSERT(nidB <= 0x7FFF);
-        // compute the child bounding-boxes
-        s_boundbox bbA = nodeBox, bbB = nodeBox;
-        if (dir == 0) { bbA.m_max.x = splitPoint; bbB.m_min.x = splitPoint; }
-        else if (dir == 1) { bbA.m_max.y = splitPoint; bbB.m_min.y = splitPoint; }
-        else  /*(dir == 2)*/ { bbA.m_max.z = splitPoint; bbB.m_min.z = splitPoint; }
-        // check if the split is ok
-        std::size_t ntriP = 0, ntriA = 0, ntriB = 0;
-        for (std::size_t tri = 0, stop = nTri; tri < stop; ++tri)
+        const float splitPoint = build[nid].box.center()[dir];
+        s_build childA, childB;
+        childA.box = childB.box = build[nid].box;
+        childA.box.m_max[dir] = splitPoint;
+        childB.box.m_min[dir] = splitPoint;
+        for (const unsigned tri : build[nid].tris) // a triangle that crosses the split goes in both
         {
-          if (box_box(nodeBox, triBox[tri])) ++ntriP;
-          if (box_box(bbA, triBox[tri])) ++ntriA;
-          if (box_box(bbB, triBox[tri])) ++ntriB;
+          if (triBox[tri].m_min[dir] <= splitPoint) childA.tris.push_back(tri);
+          if (triBox[tri].m_max[dir] >= splitPoint) childB.tris.push_back(tri);
         }
-        ntriP = ntriP / 2 + ntriP / 4;
-        if (ntriA > ntriP || ntriB > ntriP)
-          continue;
+        // check if the split is ok
+        const std::size_t countA = childA.tris.size(), countB = childB.tris.size();
+        const std::size_t countMax = triCount / 2 + triCount / 4;
+        if (countA > countMax || countB > countMax) continue; // try the next axis
+        const std::size_t leafTriCountNew = leafTriCount - triCount + countA + countB;
+        if (leafTriCountNew > kMaxId || tree.size() + 1 > kMaxId) continue; // cannot be encoded
         // ok, do the split
-        tree.push_back(s_node()); treeBox.push_back(bbA);
-        tree.push_back(s_node()); treeBox.push_back(bbB);
-        tree[nid].flags = (unsigned(nidA) << 17) | (unsigned(nidB) << 2) | (unsigned(dir) + 1);
+        leafTriCount = leafTriCountNew;
+        const unsigned nidA = unsigned(tree.size());
+        tree[nid].flags = (nidA << 17) | ((nidA + 1) << 2) | (unsigned(dir) + 1);
         tree[nid].split = splitPoint;
-        nodeStackNew.push_back(nidA);
-        nodeStackNew.push_back(nidB);
+        tree.resize(tree.size() + 2);
+        std::vector<unsigned>().swap(build[nid].tris); // (not a leaf)
+        build.push_back(std::move(childA));
+        build.push_back(std::move(childB));
+        break;
       }
     }
-    nodeStack.swap(nodeStackNew);
+    levelStart = levelStop;
+    levelStop = tree.size();
   }
 
   // build the triangle list of each leaf
+
+  s_skin skinLeaves;
+  skinLeaves.reserve(3 * leafTriCount);
   std::size_t leafNodes = 0;
-  std::size_t triCurr = 0;
-  for (std::size_t nid = 0, stop = tree.size(); nid < stop; ++nid)
+  for (std::size_t nid = 0; nid < tree.size(); ++nid)
   {
-    s_node &node = tree[nid];
-    if (node.flags != 0) continue;
-    const s_boundbox &nodeBox = treeBox[nid];
-    const std::size_t rangeTriA = triCurr;
-    for (std::size_t tri = 0; tri < rangeTriA; ++tri)
-    {
-      if (box_box(nodeBox, triBox[tri])) // duplicate the triangle
-      {
-        skin.insert(skin.begin() + triCurr * 3 + 0, skin[tri * 3 + 0]);
-        skin.insert(skin.begin() + triCurr * 3 + 1, skin[tri * 3 + 1]);
-        skin.insert(skin.begin() + triCurr * 3 + 2, skin[tri * 3 + 2]);
-        triBox.insert(triBox.begin() + triCurr, triBox[tri]);
-        ++triCurr;
-      }
-    }
-    for (std::size_t tri = triCurr, triC = skin.size() / 3; tri < triC; ++tri)
-    {
-      if (box_box(nodeBox, triBox[tri])) // swap the triangle
-      {
-        std::swap(skin[triCurr * 3 + 0], skin[tri * 3 + 0]);
-        std::swap(skin[triCurr * 3 + 1], skin[tri * 3 + 1]);
-        std::swap(skin[triCurr * 3 + 2], skin[tri * 3 + 2]);
-        std::swap(triBox[triCurr], triBox[tri]);
-        ++triCurr;
-      }
-    }
-    node.flags = uint32_t((rangeTriA << 17) | (triCurr << 2));
+    if (tree[nid].getDir() != 0) continue;
+    const std::size_t triStart = skinLeaves.size() / 3;
+    for (const unsigned tri : build[nid].tris) skinLeaves.insert(skinLeaves.end(), skin.begin() + 3 * tri, skin.begin() + 3 * tri + 3);
+    tree[nid].flags = uint32_t((triStart << 17) | ((skinLeaves.size() / 3) << 2));
     ++leafNodes;
   }
+  TRE_ASSERT(skinLeaves.size() == 3 * leafTriCount);
+  skin.swap(skinLeaves);
 
-  TRE_LOG("Kd-Tree built: " << skin.size() / 3 << " triangles (" << skin.size() / 3 - nTri << " duplicated), " << tree.size() << " nodes (" << leafNodes << " leaves), max-depth = " << idepth);
+  TRE_LOG("Kd-Tree built: " << leafTriCount << " triangles (" << (leafTriCount - nTri) << " duplicated), " << tree.size() << " nodes (" << leafNodes << " leaves), max-depth = " << depth);
 }
 
 // ----------------------------------------------------------------------------
@@ -163,8 +144,8 @@ bool _skinKdTree_contains(const s_contact3D::s_skinKdTree &skinKdTree, const glm
 
 // ----------------------------------------------------------------------------
 
-/// @brief Templated ray-trace of a skin Kd-Tree. The functor is a struct with "operator()(pt0, pt1, pt2) -> bool" defined. Functor can be a lambda.
-/// It stops processing after one or many calls returned true in a Kd-Tree leaf loop.
+/// @brief Templated ray-trace of a skin Kd-Tree. The functor is a struct with "operator()(pts, triangleCount, tMax) -> bool" defined. Functor can be a lambda.
+/// It is called once per leaf, ordered along the ray. "tMax" is where the ray goes out of the leaf. It stops processing as soon as a call returned true.
 template <typename _fnct>
 bool _skinKdTree_raytrace(const s_contact3D::s_skinKdTree &skinKdTree, const glm::vec3 &origin, const glm::vec3 &ray, float tStart, float tEnd, _fnct &fnct)
 {
@@ -175,7 +156,7 @@ bool _skinKdTree_raytrace(const s_contact3D::s_skinKdTree &skinKdTree, const glm
   const glm::vec3 invDir = 1.f / ray;
 
   struct s_kdStack { unsigned nodeId, flags; float tMin, tMax; };
-  std::array<s_kdStack, s_contact3D::s_skinKdTree::kMaxDepth> stack;
+  std::array<s_kdStack, s_contact3D::s_skinKdTree::kMaxDepth + 1> stack; // (+1: the root)
 
   std::size_t stackId = 0;
   stack[stackId].nodeId = 0;
@@ -193,7 +174,7 @@ bool _skinKdTree_raytrace(const s_contact3D::s_skinKdTree &skinKdTree, const glm
     {
       const float tSplit = (cnode.split - origin[dir-1]) * invDir[dir-1];
 
-      if (cs.tMin <= tSplit && cs.flags == 0) // stack: push first-node
+      if (!(cs.tMin > tSplit) && cs.flags == 0) // stack: push first-node
       {
         stack[stackId].flags = 1;
         ++stackId;
@@ -203,7 +184,7 @@ bool _skinKdTree_raytrace(const s_contact3D::s_skinKdTree &skinKdTree, const glm
         stack[stackId].tMax = std::min(cs.tMax, tSplit);
         continue;
       }
-      if (cs.tMax >= tSplit && cs.flags <= 1) // stack: push second-node
+      if (!(cs.tMax < tSplit) && cs.flags <= 1) // stack: push second-node
       {
         stack[stackId].flags = 2;
         ++stackId;
@@ -221,20 +202,107 @@ bool _skinKdTree_raytrace(const s_contact3D::s_skinKdTree &skinKdTree, const glm
     {
       // leaf: process the triangles
       stack[stackId].flags = 4;
-      bool hasHit = false;
       const unsigned triStart = cnode.getLeft();
       const unsigned triStop  = cnode.getRight();
-      for (unsigned tri = triStart; tri < triStop; ++tri)
-      {
-        hasHit |= fnct(skinKdTree.skin[tri * 3 + 0], skinKdTree.skin[tri * 3 + 1], skinKdTree.skin[tri * 3 + 2]);
-      }
-      if (hasHit) return true;
+      if (fnct(skinKdTree.skin.data() + std::size_t(triStart) * 3, std::size_t(triStop - triStart), cs.tMax)) return true;
       // stack: pop
       if (stackId == 0) break;
       --stackId;
     }
   }
   return false;
+}
+
+// Ray-trace of triangles =====================================================
+
+static constexpr float kRaytraceEpsilon = 1.e-6f;
+
+/// @brief Ray-trace of a single triangle. With "culling", only the triangles that face the ray are hit.
+/// It solves: origin + t * direction = pt0 + u * edge1 + v * edge2
+template <bool culling>
+static inline bool _raytrace_triangle(glm::vec3 &coordUVT, const glm::vec3 &origin, const glm::vec3 &direction,
+                                      const glm::vec3 &pt0, const glm::vec3 &pt1, const glm::vec3 &pt2, const float rayStart)
+{
+  const glm::vec3 edge1 = pt1 - pt0;
+  const glm::vec3 edge2 = pt2 - pt0;
+  const glm::vec3 pvec = glm::cross(direction, edge2);
+  const float     det = glm::dot(pvec, edge1); // = det([-direction, edge1, edge2]) = - dot(direction, outNormal)
+  if (culling ? (det < kRaytraceEpsilon) : (std::abs(det) < kRaytraceEpsilon)) return false; // parallel, or back-face
+  const float     invdet = 1.f / det;
+  const glm::vec3 AP = origin - pt0;
+  const float     u = invdet * glm::dot(pvec, AP);
+  if (u < 0.f || u > 1.f) return false; // out-of-bound
+  const glm::vec3 qvec = glm::cross(AP, edge1);
+  const float     v = invdet * glm::dot(direction, qvec);
+  if (v < 0.f || u + v > 1.f) return false; // out-of-bound
+  const float     t = invdet * glm::dot(edge2, qvec);
+  if (t < rayStart) return false;
+  coordUVT = glm::vec3(u, v, t);
+  return true;
+}
+
+/// @brief Ray-trace of a list of triangles, with in-face culling.
+/// Returns the first vertex of the closest triangle that is hit at a distance in [rayStart, minDist[, and updates "minDist". Returns null if there is none.
+static const glm::vec3 *_raytrace_triangles(const glm::vec3 *pts, const std::size_t triCount, const glm::vec3 &origin, const glm::vec3 &direction, float rayStart, float &minDist)
+{
+  const glm::vec3 *hitTri = nullptr;
+  std::size_t      tri = 0;
+  rayStart = std::max(rayStart, kRaytraceEpsilon);
+
+#ifdef TRE_SIMD_SSE
+  // 4 triangles at once, transposed. Same algorithm as "_raytrace_triangle<true>".
+  using simd::f4;
+  const f4 Ox(origin.x), Oy(origin.y), Oz(origin.z);
+  const f4 Dx(direction.x), Dy(direction.y), Dz(direction.z);
+  for (; tri + 4 <= triCount; tri += 4)
+  {
+    const glm::vec3 *p = pts + 3 * tri;
+    // load the 4 x 9 floats: (Ax,Ay,Az,Bx), (By,Bz,Cx,Cy), Cz
+    const float *t0 = &p[0].x, *t1 = &p[3].x, *t2 = &p[6].x, *t3 = &p[9].x;
+    f4 Ax = simd::load4(t0),     Ay = simd::load4(t1),     Az = simd::load4(t2),     Bx = simd::load4(t3);
+    f4 By = simd::load4(t0 + 4), Bz = simd::load4(t1 + 4), Cx = simd::load4(t2 + 4), Cy = simd::load4(t3 + 4);
+    simd::transpose4(Ax, Ay, Az, Bx);
+    simd::transpose4(By, Bz, Cx, Cy);
+    const f4 Cz(t0[8], t1[8], t2[8], t3[8]);
+    // edges
+    const f4 e1x = Bx - Ax, e1y = By - Ay, e1z = Bz - Az;
+    const f4 e2x = Cx - Ax, e2y = Cy - Ay, e2z = Cz - Az;
+    // determinant
+    const f4 pvx = Dy * e2z - e2y * Dz, pvy = Dz * e2x - e2z * Dx, pvz = Dx * e2y - e2x * Dy;
+    const f4 det = pvx * e1x + pvy * e1y + pvz * e1z;
+    int mask = simd::maskLessEqual(kRaytraceEpsilon, det);
+    if (mask == 0) continue;
+    const f4 invdet = 1.f / det;
+    // u
+    const f4 APx = Ox - Ax, APy = Oy - Ay, APz = Oz - Az;
+    const f4 u = invdet * (pvx * APx + pvy * APy + pvz * APz);
+    mask &= simd::maskLessEqual(0.f, u) & simd::maskLessEqual(u, 1.f);
+    if (mask == 0) continue;
+    // v
+    const f4 qvx = APy * e1z - e1y * APz, qvy = APz * e1x - e1z * APx, qvz = APx * e1y - e1x * APy;
+    const f4 v = invdet * (Dx * qvx + Dy * qvy + Dz * qvz);
+    mask &= simd::maskLessEqual(0.f, v) & simd::maskLessEqual(u + v, 1.f);
+    if (mask == 0) continue;
+    // t
+    const f4 t = invdet * (e2x * qvx + e2y * qvy + e2z * qvz);
+    mask &= simd::maskLessEqual(rayStart, t);
+    if (mask == 0) continue;
+    float dist[4];
+    simd::store4(dist, t);
+    for (std::size_t k = 0; k < 4; ++k)
+    {
+      if (((mask >> k) & 1) != 0 && dist[k] < minDist) { minDist = dist[k]; hitTri = p + 3 * k; }
+    }
+  }
+#endif
+
+  for (; tri < triCount; ++tri) // the remaining triangles (all of them without SIMD)
+  {
+    const glm::vec3 *p = pts + 3 * tri;
+    glm::vec3 cUVT;
+    if (_raytrace_triangle<true>(cUVT, origin, direction, p[0], p[1], p[2], rayStart) && cUVT.z < minDist) { minDist = cUVT.z; hitTri = p; }
+  }
+  return hitTri;
 }
 
 // Helpers ====================================================================
@@ -857,6 +925,29 @@ bool s_contact3D::raytrace_sphere(s_contact3D & hitInfo,
 
 // -----------------------------------------------------------------
 
+bool s_contact3D::raytrace_triangle(glm::vec3 & coordUVT,
+                                    const glm::vec3 & origin, const glm::vec3 & direction,
+                                    const glm::vec3 & pt0, const glm::vec3 & pt1, const glm::vec3 & pt2,
+                                    float rayStart)
+{
+  return _raytrace_triangle<false>(coordUVT, origin, direction, pt0, pt1, pt2, rayStart);
+}
+
+// -----------------------------------------------------------------
+
+/// @brief fill the contact from the closest triangle (or null)
+static bool _fill_raytrace_hit(s_contact3D &hitInfo, const glm::vec3 &origin, const glm::vec3 &direction, const glm::vec3 *hitTri, const float dist)
+{
+  hitInfo.penet = dist;
+  hitInfo.pt = origin + dist * direction;
+  if (hitTri == nullptr) return false;
+  hitInfo.normal = glm::normalize(glm::cross(hitTri[1] - hitTri[0], hitTri[2] - hitTri[0]));
+  TRE_ASSERT(!std::isnan(hitInfo.normal.x));
+  return true;
+}
+
+// -----------------------------------------------------------------
+
 bool s_contact3D::raytrace_skin(s_contact3D & hitInfo,
                                 const glm::vec3 &origin, const glm::vec3 &direction,
                                 const s_skin &pts,
@@ -865,33 +956,10 @@ bool s_contact3D::raytrace_skin(s_contact3D & hitInfo,
   TRE_ASSERT((std::abs(glm::length(direction) - 1.f)) < 1.e-6f);
   TRE_ASSERT(pts.size() % 3 == 0);
 
-  float     minDist = std::numeric_limits<float>::infinity();
-  glm::vec3 cUVT;
+  float            minDist = std::numeric_limits<float>::infinity();
+  const glm::vec3 *hitTri = _raytrace_triangles(pts.data(), pts.size() / 3, origin, direction, rayStart, minDist);
 
-  // loop on triangles
-  for (std::size_t iP = 0, iPstop = pts.size(); iP < iPstop; iP += 3)
-  {
-    const glm::vec3 edge01 = pts[iP + 1] - pts[iP];
-    const glm::vec3 edge02 = pts[iP + 2] - pts[iP];
-    const glm::vec3 outNormal = glm::cross(edge01, edge02);
-    if (glm::dot(outNormal, direction) > 0.f)
-      continue;
-
-    if (triangleRaytrace3D(pts[iP + 0], pts[iP + 1], pts[iP + 2], origin, direction, &cUVT))
-    {
-      if (cUVT.z >= rayStart && cUVT.z < minDist)
-      {
-        minDist = cUVT.z;
-        hitInfo.normal = glm::normalize(outNormal);
-        TRE_ASSERT(!std::isnan(hitInfo.normal.x));
-      }
-    }
-  }
-
-  hitInfo.penet = minDist;
-  hitInfo.pt = origin + hitInfo.penet * direction;
-
-  return (std::isfinite(minDist) ? true : false);
+  return _fill_raytrace_hit(hitInfo, origin, direction, hitTri, minDist);
 }
 
 // -----------------------------------------------------------------
@@ -903,35 +971,19 @@ bool s_contact3D::raytrace_skin(s_contact3D & hitInfo,
 {
   TRE_ASSERT((std::abs(glm::length(direction) - 1.f)) < 1.e-6f);
 
-  float minDist = std::numeric_limits<float>::infinity();
+  float            minDist = std::numeric_limits<float>::infinity();
+  const glm::vec3 *hitTri = nullptr;
 
-  const auto fnRT = [&origin, &direction, rayStart, &minDist, &hitInfo](const glm::vec3 &pt0, const glm::vec3 &pt1, const glm::vec3 &pt2) -> bool
+  const auto fnRT = [&](const glm::vec3 *pts, std::size_t triCount, float tMax) -> bool
     {
-      const glm::vec3 edge01 = pt1 - pt0;
-      const glm::vec3 edge02 = pt2 - pt0;
-      const glm::vec3 outNormal = glm::cross(edge01, edge02);
-      if (glm::dot(outNormal, direction) > 0.f) return false;
-
-      glm::vec3 cUVT;
-      if (triangleRaytrace3D(pt0, pt1, pt2, origin, direction, &cUVT))
-      {
-        if (cUVT.z >= rayStart && cUVT.z < minDist)
-        {
-          minDist = cUVT.z;
-          hitInfo.normal = glm::normalize(outNormal);
-          TRE_ASSERT(!std::isnan(hitInfo.normal.x));
-          return true;
-        }
-      }
-      return false;
+      const glm::vec3 *hitTriLeaf = _raytrace_triangles(pts, triCount, origin, direction, rayStart, minDist);
+      if (hitTriLeaf != nullptr) hitTri = hitTriLeaf;
+      return minDist <= tMax; // a triangle can overlap many leaves: a hit after this leaf may not be the closest one
     };
 
   _skinKdTree_raytrace(skinKdT, origin, direction, rayStart, std::numeric_limits<float>::infinity(), fnRT);
 
-  hitInfo.penet = minDist;
-  hitInfo.pt = origin + hitInfo.penet * direction;
-
-  return (std::isfinite(minDist) ? true : false);
+  return _fill_raytrace_hit(hitInfo, origin, direction, hitTri, minDist);
 }
 
 } // namespace

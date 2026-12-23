@@ -394,29 +394,6 @@ struct s_boundbox
 /// @{
 
 /**
- * @brief triangleRaytrace3D
- * Returns true if the ray hits a triangle (v00,v01,v10)
- * @param[in] v00 vertex (3D coordinates)
- * @param[in] v01 vertex (3D coordinates), (v00-v01) defines the parametric-coordinate "u"
- * @param[in] v10 vertex (3D coordinates), (v00-v10) defines the parametric-coordinate "v"
- * @param[in] origin origin of the ray
- * @param[in] direction direction of the ray
- * @param[out] coordUVT when the ray hits the triangle, the parametric-coordinates (u,v,t) are filled. t is the distance (> 0).
- */
-bool triangleRaytrace3D(const glm::vec3 &v00, const glm::vec3 &v01, const glm::vec3 &v10, const glm::vec3 &origin, const glm::vec3 &direction, glm::vec3 * coordUVT = nullptr);
-
-/**
- * @brief triangleProject3D
- * @param v00 (3D coordinates)
- * @param v01 (3D coordinates)
- * @param v10 (3D coordinates)
- * @param origin
- * @param direction
- * @return the projected-distance of a point with a direction on the triangle (v00,v01,v10). +inf if the line does not hit the triangle.
- */
-float triangleProject3D(const glm::vec3 &v00, const glm::vec3 &v01, const glm::vec3 &v10, const glm::vec3 &origin, const glm::vec3 &direction);
-
-/**
  * @brief triangleQuality
  * @param[in] vA vertex (3D coordinates)
  * @param[in] vB vertex (3D coordinates)

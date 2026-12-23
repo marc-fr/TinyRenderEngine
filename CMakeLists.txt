@@ -43,6 +43,26 @@ add_library(${PROJECT_NAME} STATIC ${SRC_LIST_LIB})
 target_compile_definitions(${PROJECT_NAME} PUBLIC $<$<CONFIG:Debug>:TRE_DEBUG;TRE_PRINTS;TRE_PROFILE>)
 target_compile_definitions(${PROJECT_NAME} PUBLIC $<$<CONFIG:RelWithDebInfo>:TRE_PRINTS;TRE_PROFILE>)
 
+## Architecture (Public)
+
+option(ENABLE_SIMD "Build with SSE4.1 or AVX instructions, on x86" ON)
+if (ENABLE_SIMD AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x86|i[3-6]86)$")
+  if("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang")
+    target_compile_options(${PROJECT_NAME} PUBLIC -msse4.1)
+    message(STATUS "${PROJECT_NAME}: Compiler ${CMAKE_CXX_COMPILER_ID}: target-architecture is SSE4.1.")
+  elseif("${CMAKE_CXX_COMPILER_ID}" MATCHES "Intel")
+    target_compile_options(${PROJECT_NAME} PUBLIC /QxAVX)
+    message(STATUS "${PROJECT_NAME}: Compiler Intel: target-architecture is AVX.")
+  elseif("${CMAKE_CXX_COMPILER_ID}" MATCHES "MSVC")
+    target_compile_options(${PROJECT_NAME} PUBLIC /arch:AVX)
+    message(STATUS "${PROJECT_NAME}: Compiler MSVC: target-architecture is AVX.")
+  else()
+    message(WARNING "${PROJECT_NAME}: Compiler Id Unknown: target-architecture is not set.")
+  endif()
+else()
+  message(STATUS "${PROJECT_NAME}: no SIMD flags.")
+endif()
+
 ## Options
 
 option(ENABLE_OPENGL_ES  "Build and link with OpenGL ES 3" OFF)

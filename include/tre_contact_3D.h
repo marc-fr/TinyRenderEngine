@@ -167,6 +167,13 @@ public:
                               const glm::vec3 & center, const float radius,
                               float rayStart = -std::numeric_limits<float>::infinity());
 
+  /// Check if the ray (origin, direction) hits the triangle (pt0,pt1,pt2). No face culling. Returns true when the ray hits the triangle.
+  /// When the ray hits, "coordUVT" is filled: hit-point = (1-u-v) * pt0 + u * pt1 + v * pt2 = origin + t * direction. The "direction" does not need to be normalized.
+  static bool raytrace_triangle(glm::vec3 & coordUVT,
+                                const glm::vec3 & origin, const glm::vec3 & direction,
+                                const glm::vec3 & pt0, const glm::vec3 & pt1, const glm::vec3 & pt2,
+                                float rayStart = -std::numeric_limits<float>::infinity());
+
   /// Check if the ray (origin, direction) hits the mesh's skin. Warning: in-face culling. Returns true when the ray hits the skin.
   static bool raytrace_skin(s_contact3D & hitInfo,
                             const glm::vec3 & origin, const glm::vec3 & direction,
