@@ -214,16 +214,16 @@ static void _rawCompress4x4_RGB8_ETC2(const uint8_t *pixelsIn, uint pxByteSize, 
       rgbDelta = _encodeTable_ETC( 5, tid, t3[ 5], rgbBase_00, pixelModifiers_00) - rgb[ 5]; err_00 += _errorRGB8(rgbDelta);
 
       uint pixelModifiers_10 = 0; float err_10;
-      rgbDelta = _encodeTable_ETC( 2, tid, t3[ 2], rgbBase_01, pixelModifiers_10) - rgb[ 2]; err_10  = _errorRGB8(rgbDelta);
-      rgbDelta = _encodeTable_ETC( 3, tid, t3[ 3], rgbBase_01, pixelModifiers_10) - rgb[ 3]; err_10 += _errorRGB8(rgbDelta);
-      rgbDelta = _encodeTable_ETC( 6, tid, t3[ 6], rgbBase_01, pixelModifiers_10) - rgb[ 6]; err_10 += _errorRGB8(rgbDelta);
-      rgbDelta = _encodeTable_ETC( 7, tid, t3[ 7], rgbBase_01, pixelModifiers_10) - rgb[ 7]; err_10 += _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC( 2, tid, t3[ 2], rgbBase_10, pixelModifiers_10) - rgb[ 2]; err_10  = _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC( 3, tid, t3[ 3], rgbBase_10, pixelModifiers_10) - rgb[ 3]; err_10 += _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC( 6, tid, t3[ 6], rgbBase_10, pixelModifiers_10) - rgb[ 6]; err_10 += _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC( 7, tid, t3[ 7], rgbBase_10, pixelModifiers_10) - rgb[ 7]; err_10 += _errorRGB8(rgbDelta);
 
       uint pixelModifiers_01 = 0; float err_01;
-      rgbDelta = _encodeTable_ETC( 8, tid, t3[ 8], rgbBase_10, pixelModifiers_01) - rgb[ 8]; err_01  = _errorRGB8(rgbDelta);
-      rgbDelta = _encodeTable_ETC( 9, tid, t3[ 9], rgbBase_10, pixelModifiers_01) - rgb[ 9]; err_01 += _errorRGB8(rgbDelta);
-      rgbDelta = _encodeTable_ETC(12, tid, t3[12], rgbBase_10, pixelModifiers_01) - rgb[12]; err_01 += _errorRGB8(rgbDelta);
-      rgbDelta = _encodeTable_ETC(13, tid, t3[13], rgbBase_10, pixelModifiers_01) - rgb[13]; err_01 += _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC( 8, tid, t3[ 8], rgbBase_01, pixelModifiers_01) - rgb[ 8]; err_01  = _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC( 9, tid, t3[ 9], rgbBase_01, pixelModifiers_01) - rgb[ 9]; err_01 += _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC(12, tid, t3[12], rgbBase_01, pixelModifiers_01) - rgb[12]; err_01 += _errorRGB8(rgbDelta);
+      rgbDelta = _encodeTable_ETC(13, tid, t3[13], rgbBase_01, pixelModifiers_01) - rgb[13]; err_01 += _errorRGB8(rgbDelta);
 
       uint pixelModifiers_11 = 0; float err_11;
       rgbDelta = _encodeTable_ETC(10, tid, t3[10], rgbBase_11, pixelModifiers_11) - rgb[10]; err_11  = _errorRGB8(rgbDelta);
