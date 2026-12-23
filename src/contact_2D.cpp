@@ -56,6 +56,134 @@ static void poly_barycenter(const std::vector<glm::vec2> &pts, glm::vec2 &center
   center *= 1.f / ( 3.f * aera);
 }
 
+// ----------------------------------------------------------------------------
+
+/// Array on the stack. The heap is only used with large sizes.
+template <class _T, std::size_t sizeLocal = 32>
+struct s_localArray
+{
+  _T              m_local[sizeLocal];
+  std::vector<_T> m_heap;
+  _T              *m_ptr = m_local;
+  s_localArray(std::size_t size) { if (size > sizeLocal) { m_heap.resize(size); m_ptr = m_heap.data(); } }
+  s_localArray(const s_localArray &) = delete;
+  _T &operator[](std::size_t i) { return m_ptr[i]; }
+};
+
+// ----------------------------------------------------------------------------
+
+/// Circular segment, between a chord and the circle: get the area, and return the barycenter's distance from the circle's center.
+static float circle_segment(const float radius, const float chordCoord, const float halfChord, float &aera)
+{
+  aera = radius * radius * atan2f(halfChord, chordCoord) - halfChord * chordCoord;
+  return (aera > 1.e-5f * radius * radius) ? (2.f / 3.f) * halfChord * halfChord * halfChord / aera : 0.5f * (radius + chordCoord);
+}
+
+// ----------------------------------------------------------------------------
+
+/// Returns true if an edge of the convex polygon A separates A and B.
+static bool poly_separates(const std::vector<glm::vec2> &ptsA, const std::vector<glm::vec2> &ptsB)
+{
+  const float spinA = tri_spin(ptsA[0], ptsA[1], ptsA[2]) > 0.f ? 1.f : -1.f;
+  glm::vec2 ptPrev = ptsA.back();
+  for (const glm::vec2 &ptCurr : ptsA)
+  {
+    std::size_t iB = 0;
+    while (iB < ptsB.size() && spinA * tri_spin(ptPrev, ptCurr, ptsB[iB]) < 0.f) ++iB;
+    if (iB == ptsB.size()) return true;
+    ptPrev = ptCurr;
+  }
+  return false;
+}
+
+// ----------------------------------------------------------------------------
+
+/// Get the points of B that are inside the convex polygon A. Returns the count, or -1 if an edge of A separates the polygons.
+static int poly_pointsInside(const std::vector<glm::vec2> &ptsA, const std::vector<glm::vec2> &ptsB, char *inside)
+{
+  const std::size_t NptsB = ptsB.size();
+  const float spinA = tri_spin(ptsA[0], ptsA[1], ptsA[2]) > 0.f ? 1.f : -1.f;
+  std::fill(inside, inside + NptsB, 1);
+  glm::vec2 ptPrev = ptsA.back();
+  for (const glm::vec2 &ptCurr : ptsA)
+  {
+    char any = 0;
+    for (std::size_t iB = 0; iB < NptsB; ++iB)
+    {
+      const char in = spinA * tri_spin(ptPrev, ptCurr, ptsB[iB]) >= 0.f;
+      inside[iB] &= in;
+      any |= in;
+    }
+    if (any == 0) return -1;
+    ptPrev = ptCurr;
+  }
+  int count = 0;
+  for (std::size_t iB = 0; iB < NptsB; ++iB) count += inside[iB];
+  return count;
+}
+
+// ----------------------------------------------------------------------------
+
+/// Contact of overlapping convex polygons, when there are not exactly 2 cross-points: the normal is the shortest way out.
+static bool poly_poly_general(s_contact2D &cntPolyA, const std::vector<glm::vec2> &ptsA, const std::vector<glm::vec2> &ptsB)
+{
+  float penet2 = std::numeric_limits<float>::max(); // squared penetration
+
+  // compute the polygon {A && B}: cut A with each edge of B.
+  s_localArray<glm::vec2> bufferPts(ptsA.size() + 2 * ptsB.size()), bufferNext(ptsA.size() + 2 * ptsB.size());
+  glm::vec2 *pts = bufferPts.m_ptr, *ptsNext = bufferNext.m_ptr;
+  std::size_t count = ptsA.size();
+  std::copy(ptsA.begin(), ptsA.end(), pts);
+
+  for (const bool edgesOfA : {true, false})
+  {
+    const std::vector<glm::vec2> &pts0 = edgesOfA ? ptsA : ptsB, &pts1 = edgesOfA ? ptsB : ptsA;
+    const float spin = tri_spin(pts0[0], pts0[1], pts0[2]) > 0.f ? 1.f : -1.f;
+    glm::vec2 ptPrev = pts0.back();
+    for (const glm::vec2 &ptCurr : pts0)
+    {
+      // penetration along the normal of the edge
+      const glm::vec2 inNormal = spin * glm::vec2(ptPrev.y - ptCurr.y, ptCurr.x - ptPrev.x); // (not normalized)
+      const float len2 = glm::dot(inNormal, inNormal);
+      float penet = 0.f;
+      for (const glm::vec2 &pt : pts1) penet = glm::max(penet, glm::dot(pt - ptPrev, inNormal));
+      if (penet * penet < penet2 * len2) { penet2 = penet * penet / len2; cntPolyA.normal = edgesOfA ? -inNormal : inNormal; }
+      // cut
+      if (!edgesOfA)
+      {
+        std::size_t countNext = 0;
+        glm::vec2 ptLast = pts[count - 1];
+        float dLast = glm::dot(ptLast - ptPrev, inNormal);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+          const glm::vec2 pt = pts[i];
+          const float d = glm::dot(pt - ptPrev, inNormal);
+          if ((d >= 0.f) != (dLast >= 0.f)) ptsNext[countNext++] = ptLast + (dLast / (dLast - d)) * (pt - ptLast);
+          if (d >= 0.f) ptsNext[countNext++] = pt;
+          ptLast = pt;
+          dLast = d;
+        }
+        if (countNext != 0) { std::swap(pts, ptsNext); count = countNext; } // (else: numerical noise, the polygons just touch each other)
+      }
+      ptPrev = ptCurr;
+    }
+  }
+
+  cntPolyA.penet = sqrtf(penet2);
+  cntPolyA.normal = glm::normalize(cntPolyA.normal);
+
+  float aera = 0.f;
+  cntPolyA.pt = glm::vec2(0.f);
+  for (std::size_t i = 2; i < count; ++i)
+  {
+    const float weightCurr = tri_area(pts[0], pts[i - 1], pts[i]);
+    cntPolyA.pt += weightCurr * (pts[0] + pts[i - 1] + pts[i]);
+    aera += 3.f * weightCurr;
+  }
+  cntPolyA.pt = aera > 0.f ? cntPolyA.pt / aera : pts[0];
+  return true;
+}
+
 // (0D in 2D) Simple penetration test of a point of a polygon ==========================
 
 bool s_contact2D::point_ydown(s_contact2D &cntDown,
@@ -358,13 +486,9 @@ bool s_contact2D::cross_yline_line(glm::vec2 &crossPt,
 
 // ----------------------------------------------------------------------------
 
-bool s_contact2D::cross_line_circle(std::vector<glm::vec2> &crossPts,
-                                    const glm::vec2 &pt0, const glm::vec2 &pt1,
-                                    const glm::vec2 &center, const float radius)
+/// Returns the count of cross-points
+static std::size_t line_circle(glm::vec2 crossPts[2], const glm::vec2 &pt0, const glm::vec2 &pt1, const glm::vec2 &center, const float radius)
 {
-  crossPts.reserve(2);
-  crossPts.clear();
-
   const glm::vec2 v01 = pt1 - pt0;
   const glm::vec2 v0C = center - pt0;
 
@@ -374,32 +498,44 @@ bool s_contact2D::cross_line_circle(std::vector<glm::vec2> &crossPts,
 
   const float delta = coordUV.y * coordUV.y - radius * radius;
   if (delta > 0.f)
-    return false;
+    return 0;
 
-  if (delta > -1.e-4f)
+  if (delta > -1.e-6f * radius * radius)
   {
     // single cross pt
     if (0 <= coordUV.x && coordUV.x <= 1.f)
     {
-      crossPts.push_back(pt0 + coordUV.x * v01);
-      return true;
+      crossPts[0] = pt0 + coordUV.x * v01;
+      return 1;
     }
-    return false;
+    return 0;
   }
 
+  std::size_t count = 0;
   const float cd = sqrtf(-delta / glm::dot(v01,v01));
 
   const float u0 = coordUV.x - cd;
   const bool  valid0 = 0.f <= u0 && u0 <= 1.f;
   if (valid0)
-    crossPts.push_back(pt0 + u0 * v01);
+    crossPts[count++] = pt0 + u0 * v01;
 
   const float u1 = coordUV.x + cd;
   const bool  valid1 = 0.f <= u1 && u1 <= 1.f;
   if (valid1)
-    crossPts.push_back(pt0 + u1 * v01);
+    crossPts[count++] = pt0 + u1 * v01;
 
-  return valid0 || valid1;
+  return count;
+}
+
+// ----------------------------------------------------------------------------
+
+bool s_contact2D::cross_line_circle(std::vector<glm::vec2> &crossPts,
+                                    const glm::vec2 &pt0, const glm::vec2 &pt1,
+                                    const glm::vec2 &center, const float radius)
+{
+  crossPts.resize(2);
+  crossPts.resize(line_circle(crossPts.data(), pt0, pt1, center, radius));
+  return !crossPts.empty();
 }
 
 // (2D in 2D) ===============================================================
@@ -606,18 +742,18 @@ bool s_contact2D::box_circle(const glm::vec4 &AABB, const glm::vec2 &center, con
 
   if (!inX_exact && !inY_exact)
   {
-    float penet = (ptB.x - ptA.x) + (ptB.y - ptA.y); // any max value
+    float penet = 0.f;
     const glm::vec2 p[4] = { ptA, ptB, {ptA.x, ptB.y}, {ptB.x, ptA.y} };
     for (std::size_t i = 0; i < 4; ++i)
     {
       const glm::vec2 v = center - p[i];
       const float dist = glm::length(v);
-      if (dist < radius && radius - dist < penet)
+      if (radius - dist > penet) // closest corner
       {
         penet = radius - dist;
       }
     }
-    if (penet > radius)
+    if (penet == 0.f)
       return false;
   }
 
@@ -660,7 +796,7 @@ bool s_contact2D::box_circle(s_contact2D &cntBox,
       else                      cntBox.pt = {0.5f * (center.x - radius) + 0.5f * ptB.x, center.y};
     }
   }
-  if (inX_exact)
+  if (inX_exact && (!inY_exact || radius + glm::min(center.y - ptA.y, ptB.y - center.y) < cntBox.penet)) // shortest way out
   {
     const float dist0 = center.y - ptA.y + radius;
     const float dist1 = ptB.y - center.y + radius;
@@ -682,19 +818,19 @@ bool s_contact2D::box_circle(s_contact2D &cntBox,
   }
   if (!inX_exact && !inY_exact)
   {
-    cntBox.penet = (ptB.x - ptA.x) + (ptB.y - ptA.y); // any max value
+    cntBox.penet = 0.f;
     const glm::vec2 p[4] = { ptA, ptB, {ptA.x, ptB.y}, {ptB.x, ptA.y} };
     for (std::size_t i = 0; i < 4; ++i)
     {
       const glm::vec2 v = center - p[i];
       const float dist = glm::length(v);
-      if (dist < radius && radius - dist < cntBox.penet)
+      if (radius - dist > cntBox.penet) // closest corner
       {
         cntBox.penet = radius - dist;
         cntBox.normal = v / dist;
       }
     }
-    if (cntBox.penet > radius)
+    if (cntBox.penet == 0.f)
       return false;
     cntBox.pt = center - (radius - 0.5f * cntBox.penet) * cntBox.normal;
   }
@@ -716,8 +852,9 @@ bool s_contact2D::circle_poly(const glm::vec2 &center, const float radius,
   glm::vec2 ptPrev = pts.back();
   for (const glm::vec2 &ptCurr : pts)
   {
-    std::vector<glm::vec2> cntPoints;
-    if (cross_line_circle(cntPoints, ptPrev, ptCurr, center, radius))
+    const glm::vec2 edge = ptCurr - ptPrev, vPC = center - ptPrev;
+    const glm::vec2 vEC = vPC - glm::clamp(glm::dot(vPC, edge) / glm::dot(edge, edge), 0.f, 1.f) * edge; // from the closest point of the edge
+    if (glm::dot(vEC, vEC) <= radius * radius)
       return true;
     ptPrev = ptCurr;
   }
@@ -735,56 +872,75 @@ bool s_contact2D::circle_poly(s_contact2D &cntCircle,
   if (Npts < 3)
     return false;
 
+  const float polySpin = tri_spin(pts[0],pts[1],pts[2]) > 0.f ? 1.f : -1.f;
+
   // pre-compute points inside the circle
-  std::vector<bool> ptsInside(Npts);
+  s_localArray<char> ptsInside(Npts);
   for (std::size_t i = 0; i < Npts; ++i)
     ptsInside[i] = point_circle(pts[i], center, radius); // can be inlined and improved.
 
   // get the first point inside
   std::size_t ptInside = 0;
-  if (ptsInside[Npts - 1] == true)
+  if (ptsInside[Npts - 1] != 0)
   {
     ptInside = Npts;
-    while (ptInside-- != 0 && ptsInside[ptInside] == true) {}
+    while (ptInside-- != 0 && ptsInside[ptInside] != 0) {}
     ++ptInside;
   }
   else
   {
-    while (ptInside < Npts && ptsInside[ptInside] == false) { ++ptInside; }
+    while (ptInside < Npts && ptsInside[ptInside] == 0) { ++ptInside; }
   }
 
   // no pt inside -> check all the poly's edge
   if (ptInside == Npts)
   {
-    const float polySpin = tri_spin(pts[0],pts[1],pts[2]) > 0.f ? 1.f : -1.f;
-    std::vector<glm::vec2> crossPts;
+    cntCircle.penet = std::numeric_limits<float>::infinity();
+    glm::vec2 crossPts[2];
     glm::vec2 ptPrev = pts.back();
     for (const glm::vec2 &ptCurr : pts)
     {
-      if (cross_line_circle(crossPts, ptPrev, ptCurr, center, radius))
+      if (const std::size_t count = line_circle(crossPts, ptPrev, ptCurr, center, radius))
       {
-        const glm::vec2 midPt = 0.5f * (crossPts.front() + crossPts.back());
+        const glm::vec2 midPt = 0.5f * (crossPts[0] + crossPts[count - 1]);
         const glm::vec2 vPrevCurr = ptCurr - ptPrev;
         const glm::vec2 inNormal = glm::normalize(glm::vec2(-vPrevCurr.y, vPrevCurr.x)) * polySpin;
         const glm::vec2 vCP = midPt - center;
         const float distCP = glm::dot(inNormal, vCP);
-        cntCircle.normal = inNormal;
-        cntCircle.penet = radius - distCP;
-        cntCircle.pt = center + 0.5f * (radius + distCP) * inNormal;
-        return true; // it should has only 1 match (the contact is undefined if not)
+        if (radius - distCP < cntCircle.penet) // keep the edge with the shortest way out
+        {
+          float dummy;
+          cntCircle.normal = inNormal;
+          cntCircle.penet = radius - distCP;
+          cntCircle.pt = center + circle_segment(radius, distCP, glm::length(midPt - crossPts[0]), dummy) * inNormal;
+        }
       }
       ptPrev = ptCurr;
     }
-    return false;
+    if (std::isfinite(cntCircle.penet)) return true;
+    // no crossing -> the circle is included in the poly, or it is outside
+    if (!point_poly(cntCircle, center, pts)) return false;
+    cntCircle.normal = -cntCircle.normal;
+    cntCircle.penet += radius;
+    cntCircle.pt = center;
+    return true;
   }
 
   // get the first point outside
-  std::size_t ptOutside = ptsInside[Npts - 1] == true ? 0 : ptInside;
-  while (ptOutside < Npts && ptsInside[ptOutside] == true) { ++ptOutside;  }
+  std::size_t ptOutside = ptsInside[Npts - 1] != 0 ? 0 : ptInside;
+  while (ptOutside < Npts && ptsInside[ptOutside] != 0) { ++ptOutside;  }
 
   // no pt outside -> the poly is included in the circle
   if (ptOutside == Npts)
-    return false;
+  {
+    float dummy;
+    poly_barycenter(pts, cntCircle.pt, dummy);
+    const glm::vec2 vCP = cntCircle.pt - center;
+    cntCircle.normal = glm::dot(vCP, vCP) > 1.e-12f * radius * radius ? glm::normalize(vCP) : glm::vec2(1.f, 0.f);
+    cntCircle.penet = 0.f;
+    for (const glm::vec2 &pt : pts) cntCircle.penet = glm::max(cntCircle.penet, radius - glm::dot(pt - center, cntCircle.normal));
+    return true;
+  }
 
   // compute the 2 cross-points
   const std::size_t ptOutsideLast = ptInside == 0 ? Npts - 1 : ptInside - 1;
@@ -792,47 +948,47 @@ bool s_contact2D::circle_poly(s_contact2D &cntCircle,
   const std::size_t ptInsideLast = ptOutside == 0 ? Npts - 1 : ptOutside - 1;
   const std::size_t ptOutsideFirst = ptOutside;
 
-  std::vector<glm::vec2> ptsCross;
-  cross_line_circle(ptsCross, pts[ptOutsideLast], pts[ptInsideFirst], center, radius);
-  if (ptsCross.size() != 1)
-    return false;
+  glm::vec2 ptsCross[2];
+  if (line_circle(ptsCross, pts[ptOutsideLast], pts[ptInsideFirst], center, radius) == 0)
+    ptsCross[0] = pts[ptInsideFirst]; // (numerical noise)
   const glm::vec2 ptCrossBegin = ptsCross[0];
 
-  cross_line_circle(ptsCross, pts[ptInsideLast], pts[ptOutsideFirst], center, radius);
-  if (ptsCross.size() != 1)
-    return false;
+  if (line_circle(ptsCross, pts[ptInsideLast], pts[ptOutsideFirst], center, radius) == 0)
+    ptsCross[0] = pts[ptInsideLast];
   const glm::vec2 ptCrossEnd = ptsCross[0];
 
   const glm::vec2 vCrossBeginEnd = ptCrossEnd - ptCrossBegin;
-  const float vCrossSign = tri_spin(ptCrossBegin, ptCrossEnd, center) >= 0.f ? 1.f : -1.f;
+  const float vCrossSign = polySpin * tri_spin(ptCrossBegin, ptCrossEnd, center) >= 0.f ? 1.f : -1.f;
   const float circleCurvatureDepth = radius + vCrossSign * sqrtf(radius * radius - 0.25f * glm::dot(vCrossBeginEnd, vCrossBeginEnd));
 
   // compute the normal
   if (glm::dot(vCrossBeginEnd, vCrossBeginEnd) > 1.e-12f)
   {
-    const float polySpin = tri_spin(pts[0],pts[1],pts[2]) > 0.f ? 1.f : -1.f;
     cntCircle.normal = polySpin * glm::normalize(glm::vec2(-vCrossBeginEnd.y, vCrossBeginEnd.x));
   }
   else
   {
-    cntCircle.normal = glm::normalize(vCrossBeginEnd - center);
+    cntCircle.normal = glm::normalize(ptCrossBegin - center);
   }
 
   // compute the barycenter
   {
     glm::vec2 ptSum(0.f);
     float aera = 0.f;
-    for (std::size_t iP = 0; iP < Npts; ++iP)
-    {
-      if (!ptsInside[iP])
-        continue;
-      const float weightCurr = tri_area(ptCrossBegin, ptCrossEnd, pts[iP]);
-      ptSum += weightCurr * (ptCrossBegin + ptCrossEnd + pts[iP]);
-      aera += weightCurr;
-    }
+    glm::vec2 ptPrev = pts[ptInsideFirst];
+    const auto addPoint = [&](const glm::vec2 &pt)
+      {
+        const float weightCurr = tri_area(ptCrossBegin, ptPrev, pt);
+        ptSum += weightCurr * (ptCrossBegin + ptPrev + pt);
+        aera += weightCurr;
+        ptPrev = pt;
+      };
+    for (std::size_t iP = ptInsideFirst; iP != ptOutsideFirst; iP = (iP == Npts - 1) ? 0 : iP + 1) addPoint(pts[iP]);
+    addPoint(ptCrossEnd);
     ptSum /= 3.f;
-    const float aeraCircleCurve = circleCurvatureDepth * glm::length(vCrossBeginEnd);
-    ptSum += aeraCircleCurve * (center + (radius - 0.5f * circleCurvatureDepth) * cntCircle.normal);
+    float aeraCircleCurve;
+    const float coordCircleCurve = circle_segment(radius, radius - circleCurvatureDepth, 0.5f * glm::length(vCrossBeginEnd), aeraCircleCurve);
+    ptSum += aeraCircleCurve * (center + coordCircleCurve * cntCircle.normal);
     aera  += aeraCircleCurve;
 
     cntCircle.pt = aera < 1.e-8f ? ptCrossBegin : ptSum / aera;
@@ -845,8 +1001,7 @@ bool s_contact2D::circle_poly(s_contact2D &cntCircle,
 
     for (std::size_t iP = 0; iP < Npts; ++iP)
     {
-      if (!ptsInside[iP])
-        continue;
+      if (ptsInside[iP] == 0) continue;
       const float coord = glm::dot(pts[iP], cntCircle.normal);
       if (coord > maxCoord) maxCoord = coord;
       if (coord < minCoord) minCoord = coord;
@@ -890,30 +1045,7 @@ bool s_contact2D::poly_poly(const std::vector<glm::vec2> &ptsA,
   if (NptsA < 3 || NptsB < 3)
     return false;
 
-  // using shadow technique (with diagonals)
-
-  const std::vector<glm::vec2> &ptsM = (NptsA < NptsB) ? ptsA : ptsB;
-  const std::vector<glm::vec2> &ptsN = (NptsA < NptsB) ? ptsB : ptsA;
-
-  glm::vec2 centerM = glm::vec2(0.f);
-  for (const glm::vec2 &ptM : ptsM) centerM += ptM;
-  centerM *= (1.f / ptsM.size());
-
-  glm::vec2 ptNprev = ptsN.back();
-  for (const glm::vec2 &ptNcurr : ptsN)
-  {
-    const glm::vec2 vNpNc = ptNcurr - ptNprev;
-    const glm::vec2 vNpC = centerM - ptNprev;
-    for (const glm::vec2 &ptM : ptsM)
-    {
-      const glm::vec2 cUV = line_project(vNpNc, vNpC, ptM - centerM);
-      if (cUV.x >= 0.f && cUV.x <= 1.f && cUV.y >= 0.f && cUV.y <= 1.f)
-        return true;
-    }
-    ptNprev = ptNcurr;
-  }
-
-  return false;
+  return !poly_separates(ptsA, ptsB) && !poly_separates(ptsB, ptsA);
 }
 
 // ----------------------------------------------------------------------------
@@ -929,18 +1061,21 @@ bool s_contact2D::poly_poly(s_contact2D &cntPolyA,
     return false;
 
   // pre-compute points inside the geometry.
-  std::vector<bool> ptsBInside(NptsB);
-  std::vector<bool> ptsAInside(NptsA);
-  for (std::size_t iB = 0; iB < NptsB; ++iB)
-    ptsBInside[iB] = point_poly(ptsB[iB], ptsA);
-  for (std::size_t iA = 0; iA < NptsA; ++iA)
-    ptsAInside[iA] = point_poly(ptsA[iA], ptsB);
+  s_localArray<char> ptsBInside(NptsB);
+  s_localArray<char> ptsAInside(NptsA);
+  const int countB = poly_pointsInside(ptsA, ptsB, ptsBInside.m_ptr);
+  if (countB < 0) return false; // separated
+  const int countA = poly_pointsInside(ptsB, ptsA, ptsAInside.m_ptr);
+  if (countA < 0) return false; // separated
+  const std::size_t countInside = std::size_t(countA + countB);
+  if (countInside == 0) // the polygons cross each other
+    return poly_poly_general(cntPolyA, ptsA, ptsB);
 
   // get points range for the polyB iP{being, end}
   std::size_t iBbegin = 0;
-  if (ptsBInside[NptsB - 1] == true || ptsBInside[0] == false)
+  if (ptsBInside[NptsB - 1] != 0 || ptsBInside[0] == 0)
   {
-    while (iBbegin < NptsB && ptsBInside[iBbegin] == true) { ++iBbegin; }
+    while (iBbegin < NptsB && ptsBInside[iBbegin] != 0) { ++iBbegin; }
   }
   if (iBbegin == NptsB)
   {
@@ -948,20 +1083,22 @@ bool s_contact2D::poly_poly(s_contact2D &cntPolyA,
     float dummy;
     glm::vec2 localCenter;
     poly_barycenter(ptsB, localCenter, dummy);
-    point_poly(cntPolyA, localCenter, ptsA);
+    if (!point_poly(cntPolyA, localCenter, ptsA)) return poly_poly_general(cntPolyA, ptsA, ptsB);
+    const glm::vec2 ptEdge = cntPolyA.pt;
+    for (const glm::vec2 &pt : ptsB) cntPolyA.penet = glm::max(cntPolyA.penet, glm::dot(ptEdge - pt, cntPolyA.normal)); // whole polygon
     cntPolyA.pt = localCenter;
     return true;
   }
-  while (ptsBInside[iBbegin] == false && ++iBbegin < NptsB) {}
+  while (ptsBInside[iBbegin] == 0 && ++iBbegin < NptsB) {}
 
-  std::size_t iBend = ptsBInside[NptsB - 1] == true ? 0 : iBbegin;
-  while (iBend < NptsB && ptsBInside[iBend] == true) { ++iBend;  }
+  std::size_t iBend = ptsBInside[NptsB - 1] != 0 ? 0 : iBbegin;
+  while (iBend < NptsB && ptsBInside[iBend] != 0) { ++iBend;  }
 
   // get points range for the polyA iB{begin, end}
   std::size_t iAbegin = 0;
-  if (ptsAInside[NptsA - 1] == true || ptsAInside[0] == false)
+  if (ptsAInside[NptsA - 1] != 0 || ptsAInside[0] == 0)
   {
-    while (iAbegin < NptsA && ptsAInside[iAbegin] == true) { ++iAbegin; }
+    while (iAbegin < NptsA && ptsAInside[iAbegin] != 0) { ++iAbegin; }
   }
   if (iAbegin == NptsA)
   {
@@ -969,23 +1106,23 @@ bool s_contact2D::poly_poly(s_contact2D &cntPolyA,
     float dummy;
     glm::vec2 localCenter;
     poly_barycenter(ptsA, localCenter, dummy);
-    point_poly(cntPolyA, localCenter, ptsB);
+    if (!point_poly(cntPolyA, localCenter, ptsB)) return poly_poly_general(cntPolyA, ptsA, ptsB);
+    const glm::vec2 ptEdge = cntPolyA.pt;
+    for (const glm::vec2 &pt : ptsA) cntPolyA.penet = glm::max(cntPolyA.penet, glm::dot(ptEdge - pt, cntPolyA.normal)); // whole polygon
     cntPolyA.normal = -cntPolyA.normal;
     cntPolyA.pt = localCenter;
     return true;
   }
-  while (iAbegin < NptsA && ptsAInside[iAbegin] == false) { ++iAbegin; }
+  while (iAbegin < NptsA && ptsAInside[iAbegin] == 0) { ++iAbegin; }
 
-  std::size_t iAend = ptsAInside[NptsA - 1] == true ? 0 : iAbegin;
-  while (iAend < NptsA && ptsAInside[iAend] == true) { ++iAend; }
+  std::size_t iAend = ptsAInside[NptsA - 1] != 0 ? 0 : iAbegin;
+  while (iAend < NptsA && ptsAInside[iAend] != 0) { ++iAend; }
 
-  // check validity
-  if (iBbegin == NptsB && iAbegin == NptsA)
-  {
-    // all points are outside.
-    // note: it ignores some case where there could have a non-null intersection.
-    return false;
-  }
+  // check validity: the inside points must be consecutive
+  const std::size_t countInsideB = (iBbegin == NptsB) ? 0 : (iBend + NptsB - iBbegin) % NptsB;
+  const std::size_t countInsideA = (iAbegin == NptsA) ? 0 : (iAend + NptsA - iAbegin) % NptsA;
+  if (countInsideA + countInsideB != countInside)
+    return poly_poly_general(cntPolyA, ptsA, ptsB);
 
   // compute the 2 cross-points
   // (and compute the normal)
@@ -1009,9 +1146,9 @@ bool s_contact2D::poly_poly(s_contact2D &cntPolyA,
         break;
       ptPrev = ptsB[iB];
     }
-    const bool crossSameLine = cross_line_line(ptCrossBegin, ptsA[iAendM1], ptsA[iAend], ptPrev, ptsB[iB]);
+    const bool crossSameLine = iB != NptsB && cross_line_line(ptCrossBegin, ptsA[iAendM1], ptsA[iAend], ptPrev, ptsB[iB]);
     if (!crossSameLine)
-      return false;
+      return poly_poly_general(cntPolyA, ptsA, ptsB);
 
     const glm::vec2 vecSide = ptsB[iB] - ptPrev;
     const float polySpinB = (tri_spin(ptsB[0],ptsB[1],ptsB[2]) > 0.f) ? 1.f : -1.f;
@@ -1028,9 +1165,9 @@ bool s_contact2D::poly_poly(s_contact2D &cntPolyA,
         break;
       ptPrev = ptsA[iA];
     }
-    const bool crossSameLine = cross_line_line(ptCrossEnd, ptsB[iBendM1], ptsB[iBend], ptPrev, ptsA[iA]);
+    const bool crossSameLine = iA != NptsA && cross_line_line(ptCrossEnd, ptsB[iBendM1], ptsB[iBend], ptPrev, ptsA[iA]);
     if (!crossSameLine)
-      return false;
+      return poly_poly_general(cntPolyA, ptsA, ptsB);
 
     const glm::vec2 vecSide = ptsA[iA] - ptPrev;
     const float polySpinA = (tri_spin(ptsA[0],ptsA[1],ptsA[2]) > 0.f) ? -1.f : 1.f;
@@ -1038,42 +1175,40 @@ bool s_contact2D::poly_poly(s_contact2D &cntPolyA,
   }
   else
   {
-    if (!cross_line_line(ptCrossBegin, ptsB[iBbeginM1], ptsB[iBbegin], ptsA[iAbeginM1], ptsA[iAbegin]))
-      cross_line_line(ptCrossBegin,    ptsB[iBbeginM1], ptsB[iBbegin], ptsA[iAendM1],   ptsA[iAend]); // TODO : assert it is true.
+    if (!cross_line_line(ptCrossBegin, ptsB[iBbeginM1], ptsB[iBbegin], ptsA[iAbeginM1], ptsA[iAbegin]) &&
+        !cross_line_line(ptCrossBegin, ptsB[iBbeginM1], ptsB[iBbegin], ptsA[iAendM1],   ptsA[iAend]))
+      return poly_poly_general(cntPolyA, ptsA, ptsB);
 
-    if (!cross_line_line(ptCrossEnd, ptsB[iBendM1], ptsB[iBend], ptsA[iAendM1],   ptsA[iAend]))
-      cross_line_line(ptCrossEnd,    ptsB[iBendM1], ptsB[iBend], ptsA[iAbeginM1], ptsA[iAbegin]); // TODO : assert it is true.
+    if (!cross_line_line(ptCrossEnd, ptsB[iBendM1], ptsB[iBend], ptsA[iAendM1],   ptsA[iAend]) &&
+        !cross_line_line(ptCrossEnd, ptsB[iBendM1], ptsB[iBend], ptsA[iAbeginM1], ptsA[iAbegin]))
+      return poly_poly_general(cntPolyA, ptsA, ptsB);
 
     glm::vec2 vecSide = ptCrossEnd - ptCrossBegin;
     const float polySpin = (tri_spin(ptsB[0],ptsB[1],ptsB[2]) > 0.f) ? 1.f : -1.f;
 
-    if (glm::dot(vecSide, vecSide) < 1.e-12f)
-      cntPolyA.normal = glm::vec2(0.f, 0.f);
-    else
-      cntPolyA.normal = polySpin * glm::normalize(glm::vec2(-vecSide.y, vecSide.x));
+    if (vecSide == glm::vec2(0.f)) // the polygons just touch each other
+      return poly_poly_general(cntPolyA, ptsA, ptsB);
+    cntPolyA.normal = polySpin * glm::normalize(glm::vec2(-vecSide.y, vecSide.x));
   }
 
   // compute the barycenter
   {
     glm::vec2 ptSum(0.f);
     float aera = 0.f;
-    for (std::size_t iB = 0; iB < NptsB; ++iB)
-    {
-      if (!ptsBInside[iB])
-        continue;
-      const float weightCurr = tri_area(ptCrossBegin, ptCrossEnd, ptsB[iB]);
-      ptSum += weightCurr * (ptCrossBegin + ptCrossEnd + ptsB[iB]);
-      aera += weightCurr;
-    }
-    for (std::size_t iA = 0; iA < NptsA; ++iA)
-    {
-      if (!ptsAInside[iA])
-        continue;
-      const float weightCurr = tri_area(ptCrossBegin, ptCrossEnd, ptsA[iA]);
-      ptSum += weightCurr * (ptCrossBegin + ptCrossEnd + ptsA[iA]);
-      aera += weightCurr;
-    }
-    cntPolyA.pt = aera < 1.e-8f ? ptCrossBegin : ptSum / ( 3.f * aera);
+    glm::vec2 ptPrev = ptCrossBegin;
+    const auto addPoint = [&](const glm::vec2 &pt)
+      {
+        const float weightCurr = tri_area(ptCrossBegin, ptPrev, pt);
+        ptSum += weightCurr * (ptCrossBegin + ptPrev + pt);
+        aera += weightCurr;
+        ptPrev = pt;
+      };
+    // turn along {A && B}: ptCrossBegin, points of B, ptCrossEnd, points of A
+    for (std::size_t i = 0; i < countInsideB; ++i) addPoint(ptsB[(iBbegin + i) % NptsB]);
+    addPoint(ptCrossEnd);
+    const bool sameSpin = countInsideB == 0 || (tri_spin(ptsA[0],ptsA[1],ptsA[2]) > 0.f) == (tri_spin(ptsB[0],ptsB[1],ptsB[2]) > 0.f);
+    for (std::size_t i = 0; i < countInsideA; ++i) addPoint(ptsA[(iAbegin + (sameSpin ? i : countInsideA - 1 - i)) % NptsA]);
+    cntPolyA.pt = aera > 0.f ? ptSum / ( 3.f * aera) : ptCrossBegin;
   }
 
   // compute the penetration
@@ -1083,16 +1218,14 @@ bool s_contact2D::poly_poly(s_contact2D &cntPolyA,
 
     for (std::size_t iB = 0; iB < NptsB; ++iB)
     {
-      if (!ptsBInside[iB])
-        continue;
+      if (ptsBInside[iB] == 0) continue;
       const float coord = glm::dot(ptsB[iB], cntPolyA.normal);
       if (coord > maxCoord) maxCoord = coord;
       if (coord < minCoord) minCoord = coord;
     }
     for (std::size_t iA = 0; iA < NptsA; ++iA)
     {
-      if (!ptsAInside[iA])
-        continue;
+      if (ptsAInside[iA] == 0) continue;
       const float coord = glm::dot(ptsA[iA], cntPolyA.normal);
       if (coord > maxCoord) maxCoord = coord;
       if (coord < minCoord) minCoord = coord;
