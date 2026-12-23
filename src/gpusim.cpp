@@ -468,7 +468,7 @@ unsigned gpuSim::spawn(float dt, unsigned count, float lifeTimeMax, const glm::v
   {
     const std::uint32_t slot = m_freeSlots.back();
     m_freeSlots.pop_back();
-    m_timeLeft[slot] = 1.f / lifeTimeMax;
+    m_timeLeft[slot] = lifeTimeMax;
     m_spawnSlots.push_back(slot);
   }
   if (count == 0) return 0;
@@ -488,6 +488,7 @@ unsigned gpuSim::spawn(float dt, unsigned count, float lifeTimeMax, const glm::v
   {
     const unsigned n = std::min(kSpawnBatch, count - base);
     for (unsigned k = 0; k < kSpawnBatch; ++k) slots[k] = (k < n) ? GLint(m_spawnSlots[base + k]) : 0;
+    glUniform4iv(m_shaderSpawn_spawnSlots, GLsizei(kSpawnBatch / 4), slots);
     const glm::vec4 param = glm::vec4(m_spawnCounter + 0.5f, userParam);
     glUniform4fv(m_shaderSpawn_spawnParam, 1, glm::value_ptr(param));
     glDrawArrays(GL_POINTS, 0, GLsizei(n));
