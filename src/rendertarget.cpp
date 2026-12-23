@@ -924,6 +924,12 @@ bool postFX_AmbiantOcclusion::load(const int pwidth, const int pheigth)
   return status;
 }
 
+bool postFX_AmbiantOcclusion::resize(const int pwidth, const int pheigth)
+{
+  m_isAOValueCleared = false;
+  return m_renderAOraw.resize(pwidth, pheigth) && m_renderAOfinal.resize(pwidth / 2, pheigth / 2);
+}
+
 void postFX_AmbiantOcclusion::clear()
 {
   // FBOs
