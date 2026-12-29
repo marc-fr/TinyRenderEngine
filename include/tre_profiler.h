@@ -209,7 +209,6 @@ private:
   /// @{
 public:
   void updateCameraInfo(const glm::mat3 &mProjView, const glm::vec2 &screenSize);
-  void updateModelMatrix(const glm::mat3 &mModel) { m_matModel = mModel; }
   bool acceptEvent(const SDL_Event &event);
   bool acceptEvent(const glm::ivec2 &mousePosition); ///< mouse move (hovering)
 
@@ -282,7 +281,6 @@ private:
 
   glm::vec2 m_viewportSize = glm::vec2(0.f);
   glm::mat3 m_PV = glm::mat3(1.f);
-  glm::mat3 m_matModel = glm::mat3(1.f);
   /// @}
 
 };
@@ -301,7 +299,6 @@ inline void profiler_enable(bool enable) { profilerRoot.enable(enable); }
 inline bool profiler_isEnabled() { return profilerRoot.isEnabled(); }
 
 inline void profiler_updateCameraInfo(const glm::vec2 &screenSize, const glm::mat3 &mView = glm::mat3(1.f)) { profilerRoot.updateCameraInfo(mView, screenSize); }
-inline void profiler_updateModelMatrix(const glm::mat3 &mModel) { profilerRoot.updateModelMatrix(mModel); }
 inline bool profiler_acceptEvent(const SDL_Event &event) { return profilerRoot.acceptEvent(event); }
 inline void profiler_acceptEvent(const glm::ivec2 &mousePosition) { profilerRoot.acceptEvent(mousePosition); }
 
@@ -337,7 +334,6 @@ inline void profiler_enable(bool ) {}
 inline bool profiler_isEnabled() { return false; }
 
 inline void profiler_updateCameraInfo(const glm::vec2 &, const glm::mat3 & = glm::mat3(1.f)) {}
-inline void profiler_updateModelMatrix(const glm::mat3 &) {}
 inline bool profiler_acceptEvent(const SDL_Event &) { return false; }
 inline void profiler_acceptEvent(const glm::ivec2 &) {}
 

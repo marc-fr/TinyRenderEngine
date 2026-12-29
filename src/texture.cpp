@@ -737,7 +737,7 @@ bool texture::updateArrayFloat(const float * data, int w, int h, int layerIndex,
   glBindTexture(GL_TEXTURE_2D_ARRAY, m_handle);
 
   {
-    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layerIndex, w, h, components, kExternalformats[components], GL_FLOAT, data);
+    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layerIndex, w, h, 1, kExternalformats[components], GL_FLOAT, data);
   }
 
   // if (useMipmap()) glGenerateMipmap(GL_TEXTURE_2D_ARRAY); // to improve, should be done by the caller.

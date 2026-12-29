@@ -406,7 +406,7 @@ glm::vec2 profiler::mouseToModel(const glm::ivec2 &mousePosition) const
 {
   if (m_viewportSize.x <= 0.f || m_viewportSize.y <= 0.f) return glm::vec2(0.f);
   const glm::vec3 mouseScreenSpace(mousePosition.x * 2.f / m_viewportSize.x - 1.f, 1.f - mousePosition.y * 2.f / m_viewportSize.y, 1.f);
-  return glm::vec2(glm::inverse(m_PV * m_matModel) * mouseScreenSpace);
+  return glm::vec2(glm::inverse(m_PV) * mouseScreenSpace);
 }
 
 bool profiler::isInTimeline(const glm::vec2 &pos) const
@@ -591,9 +591,8 @@ glm::vec4 profiler::recordAABB(const s_record &rec, int *clipFlags) const
 
 float profiler::pixelSizeModel() const
 {
-  const glm::mat3 m = m_PV * m_matModel;
-  if (m_viewportSize.x <= 0.f || std::abs(m[0][0]) < 1.e-12f) return 0.f;
-  return 2.f / (m_viewportSize.x * std::abs(m[0][0]));
+  if (m_viewportSize.x <= 0.f || std::abs(m_PV[0][0]) < 1.e-12f) return 0.f;
+  return 2.f / (m_viewportSize.x * std::abs(m_PV[0][0]));
 }
 
 // ============================================================================
@@ -610,7 +609,7 @@ void profiler::draw() const
 
   glUseProgram(m_shader->m_drawProgram);
 
-  m_shader->setUniformMatrix(m_PV * m_matModel);
+  m_shader->setUniformMatrix(m_PV);
 
   glUniform1i(m_shader->getUniformLocation(shader::TexDiffuse), 0);
 
